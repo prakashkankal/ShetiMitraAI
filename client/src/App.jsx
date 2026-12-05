@@ -3,8 +3,10 @@ import { Route, Routes } from 'react-router-dom'
 import AppLayout from './components/AppLayout.jsx'
 import { translations } from './translations.js'
 import { TranslationContext } from './i18n.jsx'
+import { AuthProvider } from './context/AuthContext.jsx'
 import Dashboard from './pages/Dashboard.jsx'
 import ScanPage from './pages/ScanPage.jsx'
+import ResultPage from './pages/ResultPage.jsx'
 import TapToSpeak from './pages/TapToSpeak.jsx'
 import HistoryPage from './pages/HistoryPage.jsx'
 import SettingsPage from './pages/SettingsPage.jsx'
@@ -40,19 +42,24 @@ export default function App() {
   }
 
   return (
-    <TranslationContext.Provider value={{ language, setLanguage: changeLanguage, t }}>
-      <Routes>
-        <Route element={<AppLayout language={language} setLanguage={changeLanguage} />}>
-          <Route index element={<Dashboard />} />
-          <Route path="scan" element={<ScanPage />} />
-          <Route path="assistant" element={<TapToSpeak />} />
-          <Route path="history" element={<HistoryPage />} />
-          <Route path="settings" element={<SettingsPage />} />
-          <Route path="weather" element={<WeatherPage />} />
-          <Route path="guidance" element={<GuidancePage />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Route>
-      </Routes>
-    </TranslationContext.Provider>
+    <AuthProvider>
+      <TranslationContext.Provider value={{ language, setLanguage: changeLanguage, t }}>
+        <Routes>
+          <Route element={<AppLayout language={language} setLanguage={changeLanguage} />}>
+            <Route index element={<Dashboard />} />
+            <Route path="scan" element={<ScanPage />} />
+            <Route path="result" element={<ResultPage />} />
+            <Route path="result/:id" element={<ResultPage />} />
+            <Route path="assistant" element={<TapToSpeak />} />
+            <Route path="history" element={<HistoryPage />} />
+            <Route path="settings" element={<SettingsPage />} />
+            <Route path="profile" element={<SettingsPage />} />
+            <Route path="weather" element={<WeatherPage />} />
+            <Route path="guidance" element={<GuidancePage />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
+        </Routes>
+      </TranslationContext.Provider>
+    </AuthProvider>
   )
 }

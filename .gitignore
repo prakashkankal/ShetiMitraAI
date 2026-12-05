@@ -14,3 +14,7 @@ client/dist/
 .DS_Store
 Thumbs.db
 .vscode/
+
+# Datasets
+Data set/
+ml-model/dataset/

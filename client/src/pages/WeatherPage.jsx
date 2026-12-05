@@ -1,323 +1,358 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Icon } from '../components/Icons.jsx'
-import { useTranslation, useLanguage } from '../i18n.jsx'
-import { apiGetWeather } from '../lib/api.js'
-import backImg from '../../../img/backimg.png'
-import './WeatherPage.css'
+import StatusPanel from '../components/StatusPanel.jsx'
+import { useLanguage } from '../i18n.jsx'
+import { saveLocalFarmProfile, getLocalFarmProfile } from '../services/authService.js'
+import {
+  DEV_MOCK_WEATHER,
+  buildDevMockRainForecast,
+  buildTomatoAdvisory,
+  fetchWeatherReport,
+} from '../services/weatherService.js'
 
-const forecast = [
-  { day: 'Today', date: 'Oct 29', icon: 'weather', high: '28°', low: '18°', rain: '0%' },
-  { day: 'Thu', date: 'Oct 30', icon: 'sun', high: '30°', low: '19°', rain: '0%' },
-  { day: 'Fri', date: 'Oct 31', icon: 'rain', high: '27°', low: '17°', rain: '60%' },
-  { day: 'Sat', date: 'Nov 1', icon: 'cloud', high: '26°', low: '16°', rain: '40%' },
-  { day: 'Sun', date: 'Nov 2', icon: 'sun', high: '29°', low: '18°', rain: '10%' },
-  { day: 'Mon', date: 'Nov 3', icon: 'sun', high: '31°', low: '19°', rain: '0%' },
-  { day: 'Tue', date: 'Nov 4', icon: 'cloud', high: '28°', low: '18°', rain: '30%' },
-]
-
-function WeatherIcon({ type, size = 27 }) {
-  if (type === 'sun') {
-    return <span className="wp-sun-icon" style={{ fontSize: size }} aria-hidden="true">☀</span>
-  }
-  if (type === 'rain') {
-    return <span className="wp-rain-icon" style={{ fontSize: size }} aria-hidden="true">🌧</span>
-  }
-  return <Icon name={type === 'cloud' ? 'cloud' : 'weather'} size={size} />
-}
-
-// Static fallback data used when the weather API is not configured
-const STATIC_WEATHER = {
-  temperature: 28,
-  feelsLike: 31,
-  humidity: 78,
-  windSpeed: 8,
-  rainfall: 0,
-  condition: 'Partly Cloudy',
-  diseaseRisk: {
-    level: 'Moderate',
-    disease: 'Early Blight (Alternaria solani)',
-    severity: 'Medium',
-    percentage: 68,
+const COPY = {
+  en: {
+    title: 'Weather & Tomato Advisory',
+    subtitle: 'Check temperature, humidity, rain outlook, and care tips for tomato crops.',
+    locationLabel: 'Location',
+    changeLocation: 'Change',
+    saveLocation: 'Update',
+    loadingTitle: 'Checking weather...',
+    unavailableTitle: 'Live weather is unavailable',
+    unavailableDesc:
+      'The weather service is not configured or could not be reached right now.',
+    retry: 'Try Again',
+    previewSample: 'Show Sample Weather Preview',
+    mockWeatherBadge: 'Sample Development Data (Weather API unavailable)',
+    currentHeading: 'Current Weather',
+    temperature: 'Temperature',
+    humidity: 'Humidity',
+    rainfall: 'Rainfall',
+    feelsLike: 'Feels Like',
+    wind: 'Wind Speed',
+    rainForecastTitle: 'Rain Forecast (Next 5 Days)',
+    forecastMockNote: 'Sample forecast preview — live API provides current conditions only',
+    rainChance: 'Rain',
+    advisoryTitle: 'Tomato Crop Advisory',
+    riskLabel: (level) => `${level} Blight Risk`,
+    checkLeafBtn: 'Check Tomato Leaf',
+  },
+  mr: {
+    title: 'हवामान व टोमॅटो सल्ला',
+    subtitle: 'तापमान, आर्द्रता, पावसाचा अंदाज आणि टोमॅटो पिकाची काळजी पहा.',
+    locationLabel: 'ठिकाण',
+    changeLocation: 'बदला',
+    saveLocation: 'अपडेट करा',
+    loadingTitle: 'हवामान तपासत आहे...',
+    unavailableTitle: 'थेट हवामान माहिती उपलब्ध नाही',
+    unavailableDesc: 'सध्या हवामान सेवा सर्व्हरशी जोडलेली नाही किंवा उपलब्ध नाही.',
+    retry: 'पुन्हा प्रयत्न करा',
+    previewSample: 'नमुना हवामान पहा (डेमो)',
+    mockWeatherBadge: 'नमुना डेमो डेटा (थेट हवामान सेवा उपलब्ध नाही)',
+    currentHeading: 'सध्याचे हवामान',
+    temperature: 'तापमान',
+    humidity: 'आर्द्रता',
+    rainfall: 'पाऊस',
+    feelsLike: 'जाणवणारे तापमान',
+    wind: 'वाऱ्याचा वेग',
+    rainForecastTitle: 'पावसाचा अंदाज (पुढील ५ दिवस)',
+    forecastMockNote: 'नमुना अंदाज — थेट API केवळ सध्याचे हवामान देते',
+    rainChance: 'पाऊस',
+    advisoryTitle: 'टोमॅटो पीक सल्ला',
+    riskLabel: (level) => `करपा धोका: ${level}`,
+    checkLeafBtn: 'टोमॅटोचे पान तपासा',
+  },
+  hi: {
+    title: 'मौसम व टमाटर सलाह',
+    subtitle: 'तापमान, नमी, बारिश का अनुमान और टमाटर की फसल के लिए सलाह देखें।',
+    locationLabel: 'स्थान',
+    changeLocation: 'बदलें',
+    saveLocation: 'अपडेट करें',
+    loadingTitle: 'मौसम जानकारी लोड हो रही है...',
+    unavailableTitle: 'लाइव मौसम उपलब्ध नहीं है',
+    unavailableDesc: 'मौसम सेवा अभी कॉन्फ़िगर नहीं है या सर्वर से जुड़ नहीं पा रही है।',
+    retry: 'फिर कोशिश करें',
+    previewSample: 'नमूना मौसम देखें (डेमो)',
+    mockWeatherBadge: 'नमूना डेमो डेटा (लाइव मौसम सेवा उपलब्ध नहीं)',
+    currentHeading: 'वर्तमान मौसम',
+    temperature: 'तापमान',
+    humidity: 'नमी',
+    rainfall: 'बारिश',
+    feelsLike: 'महसूस तापमान',
+    wind: 'हवा की गति',
+    rainForecastTitle: 'बारिश का अनुमान (अगले 5 दिन)',
+    forecastMockNote: 'नमूना पूर्वानुमान — लाइव API केवल वर्तमान मौसम देता है',
+    rainChance: 'बारिश',
+    advisoryTitle: 'टमाटर फसल सलाह',
+    riskLabel: (level) => `झुलसा खतरा: ${level}`,
+    checkLeafBtn: 'टमाटर की पत्ती जांचें',
   },
 }
 
 export default function WeatherPage() {
-  const t = useTranslation()
   const { language } = useLanguage()
+  const copy = COPY[language] || COPY.en
 
-  const [location, setLocation] = useState('Pune, Maharashtra')
-  const [editingLocation, setEditingLocation] = useState(false)
+  const [location, setLocation] = useState(() => getLocalFarmProfile().district || 'Pune')
+  const [editing, setEditing] = useState(false)
   const [locationInput, setLocationInput] = useState(location)
-  const [liveWeather, setLiveWeather] = useState(null)
-  const [weatherLoading, setWeatherLoading] = useState(false)
-  const [weatherUnavailable, setWeatherUnavailable] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [weather, setWeather] = useState(null)
+  const [forecast, setForecast] = useState([])
+  const [unavailable, setUnavailable] = useState(false)
 
-  const fetchWeather = useCallback(async (loc) => {
-    setWeatherLoading(true)
-    try {
-      const res = await apiGetWeather(loc)
-      if (res.data?.available === false) {
-        setWeatherUnavailable(true)
-        setLiveWeather(null)
-      } else {
-        setLiveWeather(res.data)
-        setWeatherUnavailable(false)
-      }
-    } catch {
-      setWeatherUnavailable(true)
-      setLiveWeather(null)
-    } finally {
-      setWeatherLoading(false)
+  const loadWeather = useCallback(async (loc) => {
+    setLoading(true)
+    setUnavailable(false)
+    const res = await fetchWeatherReport(loc)
+    if (res.available && res.weather) {
+      setWeather(res.weather)
+      setForecast(res.forecast || [])
+      setUnavailable(false)
+    } else {
+      setWeather(null)
+      setForecast([])
+      setUnavailable(true)
     }
+    setLoading(false)
   }, [])
 
   useEffect(() => {
-    fetchWeather(location)
-  }, [location, fetchWeather])
+    loadWeather(location)
+  }, [location, loadWeather])
 
-  // Resolved values: live data if available, otherwise static fallback
-  const weather = liveWeather || STATIC_WEATHER
-  const risk = weather.diseaseRisk || STATIC_WEATHER.diseaseRisk
-  const updatedLabel = liveWeather
-    ? new Date(liveWeather.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    : '10:24 AM'
-
-  function saveLocation(event) {
-    event.preventDefault()
-    const nextLocation = locationInput.trim()
-    if (nextLocation) setLocation(nextLocation)
-    setEditingLocation(false)
+  const handleLocationSubmit = (e) => {
+    e.preventDefault()
+    const next = locationInput.trim()
+    if (!next) return
+    setLocation(next)
+    const currentPrefs = getLocalFarmProfile()
+    saveLocalFarmProfile({ ...currentPrefs, district: next })
+    setEditing(false)
   }
 
+  const handleUseSamplePreview = () => {
+    const sample = { ...DEV_MOCK_WEATHER, location: `${location} (Sample)` }
+    setWeather(sample)
+    setForecast(buildDevMockRainForecast(sample))
+    setUnavailable(false)
+  }
+
+  const advisory = weather ? buildTomatoAdvisory(weather, language) : null
+
   return (
-    <div className="wp-view">
-      <section
-        className="wp-banner"
-        style={{
-          backgroundImage: `linear-gradient(90deg, rgba(14, 46, 31, 0.92) 0%, rgba(14, 46, 31, 0.72) 55%, rgba(14, 46, 31, 0.25) 100%), url(${backImg})`,
-        }}
-      >
-        <div className="wp-banner-copy">
-          <span className="wp-eyebrow">AGRO-METEOROLOGICAL INTELLIGENCE</span>
-          <h1>{t('weatherCard')}</h1>
-          <p>{t('weatherDesc')}</p>
+    <div className="sm-page">
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="sm-page-header">
+          <h1 className="sm-page-title">{copy.title}</h1>
+          <p className="sm-page-subtitle">{copy.subtitle}</p>
         </div>
 
-          <div className="wp-location-card">
-          <span className="wp-location-pin">⌖</span>
-          {editingLocation ? (
-            <form className="wp-location-form" onSubmit={saveLocation}>
+        {/* Location Picker */}
+        <div className="flex items-center gap-2 rounded-xl border border-[#DCE6DE] bg-white px-3 py-2">
+          <Icon name="mapPin" size={18} className="shrink-0 text-[#246B3C]" />
+          {editing ? (
+            <form onSubmit={handleLocationSubmit} className="flex items-center gap-2">
               <input
-                aria-label="Location"
+                type="text"
                 value={locationInput}
-                onChange={(event) => setLocationInput(event.target.value)}
+                onChange={(e) => setLocationInput(e.target.value)}
+                aria-label={copy.locationLabel}
+                className="w-32 rounded-lg border border-[#DCE6DE] px-2.5 py-1 text-sm text-[#26352B] outline-none focus:border-[#246B3C]"
                 autoFocus
               />
-              <button type="submit">Save</button>
+              <button
+                type="submit"
+                className="rounded-lg bg-[#246B3C] px-3 py-1 text-xs font-semibold text-white"
+              >
+                {copy.saveLocation}
+              </button>
             </form>
           ) : (
             <>
-              <strong>{liveWeather ? liveWeather.location : location}</strong>
+              <span className="text-sm font-bold text-[#26352B]">
+                {weather?.location || location}
+              </span>
               <button
                 type="button"
-                className="wp-change-location"
                 onClick={() => {
                   setLocationInput(location)
-                  setEditingLocation(true)
+                  setEditing(true)
                 }}
+                className="rounded-lg bg-[#EEF5EF] px-2.5 py-1 text-xs font-semibold text-[#246B3C]"
               >
-                Change Location
+                {copy.changeLocation}
               </button>
             </>
           )}
-          {weatherLoading && <span style={{ fontSize: '0.75rem', opacity: 0.7, marginLeft: '0.5rem' }}>Updating…</span>}
-          {weatherUnavailable && !weatherLoading && (
-            <span style={{ fontSize: '0.75rem', opacity: 0.65, marginLeft: '0.5rem' }}>
-              (Static data – weather API not configured)
-            </span>
-          )}
         </div>
-      </section>
+      </header>
 
-      <div className="wp-top-row">
-        <section className="wp-card wp-current-card">
-          <div className="wp-card-heading">
-            <span className="wp-card-icon weather">
-              <Icon name="weather" size={20} />
-            </span>
-            <div>
-              <h2>Current Field Conditions</h2>
-              <p>{liveWeather ? liveWeather.location : location} <span>·</span> Updated {updatedLabel}</p>
+      {loading ? (
+        <StatusPanel type="loading" title={copy.loadingTitle} />
+      ) : unavailable || !weather ? (
+        <StatusPanel
+          type="unavailable"
+          title={copy.unavailableTitle}
+          description={copy.unavailableDesc}
+          action={
+            <div className="flex flex-wrap justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => loadWeather(location)}
+                className="sm-btn-primary"
+              >
+                <Icon name="refresh" size={17} />
+                <span>{copy.retry}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleUseSamplePreview}
+                className="sm-btn-secondary"
+              >
+                <span>{copy.previewSample}</span>
+              </button>
             </div>
-          </div>
+          }
+        />
+      ) : (
+        <>
+          {weather.isMockData && (
+            <div className="flex items-center gap-2 rounded-xl border border-dashed border-[#B9C8BD] bg-white px-4 py-2.5 text-xs font-semibold text-[#56695D]">
+              <Icon name="info" size={16} />
+              <span>{copy.mockWeatherBadge}</span>
+            </div>
+          )}
 
-          <div className="wp-current-grid">
-            <div className="wp-current-data">
-              <div className="wp-current-temp">
-                <WeatherIcon type="weather" size={36} />
-                <strong>{weather.temperature}°C</strong>
+          {/* Current Weather + Temperature & Humidity */}
+          <section className="sm-card" aria-label={copy.currentHeading}>
+            <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-4">
+                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#EEF5EF] text-[#246B3C]">
+                  <Icon name="weather" size={34} />
+                </div>
+                <div>
+                  <span className="text-xs font-semibold uppercase tracking-wide text-[#56695D]">
+                    {copy.currentHeading}
+                  </span>
+                  <div className="text-4xl font-bold text-[#26352B]">{weather.temperature}°C</div>
+                  <p className="text-sm capitalize text-[#56695D]">{weather.condition}</p>
+                </div>
               </div>
-              <p className="wp-current-condition">{weather.condition} • {risk.level} Spores Risk</p>
-              <div className="wp-weather-details">
-                <div><span><span className="wp-metric-dot humidity">●</span> Humidity</span><strong>{weather.humidity}%</strong></div>
-                <div><span><span className="wp-metric-dot wind">●</span> Wind</span><strong>{weather.windSpeed} km/h</strong></div>
-                <div><span><span className="wp-metric-dot rain">●</span> Rainfall</span><strong>{weather.rainfall} mm</strong></div>
-                <div><span><span className="wp-metric-dot feels">●</span> Feels Like</span><strong>{weather.feelsLike}°C</strong></div>
+
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-xl bg-[#F8FBF8] border border-[#DCE6DE] p-3">
+                  <span className="flex items-center gap-1.5 text-xs text-[#56695D]">
+                    <Icon name="droplet" size={14} className="text-[#246B3C]" />
+                    {copy.humidity}
+                  </span>
+                  <strong className="mt-1 block text-lg font-bold text-[#26352B]">
+                    {weather.humidity}%
+                  </strong>
+                </div>
+
+                <div className="rounded-xl bg-[#F8FBF8] border border-[#DCE6DE] p-3">
+                  <span className="flex items-center gap-1.5 text-xs text-[#56695D]">
+                    <Icon name="weather" size={14} className="text-[#246B3C]" />
+                    {copy.rainfall}
+                  </span>
+                  <strong className="mt-1 block text-lg font-bold text-[#26352B]">
+                    {weather.rainfall} mm
+                  </strong>
+                </div>
+
+                <div className="rounded-xl bg-[#F8FBF8] border border-[#DCE6DE] p-3">
+                  <span className="flex items-center gap-1.5 text-xs text-[#56695D]">
+                    <Icon name="sun" size={14} className="text-[#246B3C]" />
+                    {copy.feelsLike}
+                  </span>
+                  <strong className="mt-1 block text-lg font-bold text-[#26352B]">
+                    {weather.feelsLike}°C
+                  </strong>
+                </div>
+
+                <div className="rounded-xl bg-[#F8FBF8] border border-[#DCE6DE] p-3">
+                  <span className="flex items-center gap-1.5 text-xs text-[#56695D]">
+                    <Icon name="wind" size={14} className="text-[#246B3C]" />
+                    {copy.wind}
+                  </span>
+                  <strong className="mt-1 block text-lg font-bold text-[#26352B]">
+                    {weather.windSpeed} km/h
+                  </strong>
+                </div>
               </div>
             </div>
+          </section>
 
-            <div className="wp-crop-status">
-              <span className="wp-status-icon"><Icon name="sprout" size={22} /></span>
-              <span className="wp-status-label">DISEASE RISK INDEX</span>
-              <strong>{risk.level} {risk.disease ? 'Blight Threat' : 'Risk'}</strong>
-              <p>
-                {risk.disease
-                  ? `Relative humidity >${weather.humidity > 75 ? '75' : '70'}% with ${weather.temperature}°C temperatures increases foliar fungal sporulation in ${risk.disease.includes('Cotton') ? 'cotton' : 'tomato'} crops.`
-                  : 'Current weather conditions are favourable for healthy crop growth.'}
-              </p>
-              {risk.disease && (
-                <div className="wp-status-indicator"><span /> {risk.disease.split('(')[0].trim()} risk active</div>
-              )}
-            </div>
-          </div>
-        </section>
-
-        <section className="wp-card wp-forecast-card">
-          <div className="wp-card-heading">
-            <span className="wp-card-icon forecast"><Icon name="history" size={19} /></span>
-            <div>
-              <h2>7-Day Agricultural Forecast</h2>
-              <p>Plan spraying and irrigation rounds ahead</p>
-            </div>
-          </div>
-          <div className="wp-forecast-grid">
-            {forecast.map((day) => (
-              <div className="wp-forecast-day" key={day.day}>
-                <strong>{day.day}</strong>
-                <span className="wp-forecast-date">{day.date}</span>
-                <span className={`wp-forecast-icon ${day.icon}`}><WeatherIcon type={day.icon} /></span>
-                <span className="wp-forecast-temp"><b>{day.high}</b><span>{day.low}</span></span>
-                <span className="wp-forecast-rain"><span>↓</span> {day.rain}</span>
+          {/* Rain Forecast */}
+          {forecast.length > 0 && (
+            <section className="sm-card" aria-label={copy.rainForecastTitle}>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-base font-bold text-[#26352B]">{copy.rainForecastTitle}</h2>
+                <span className="sm-badge sm-badge-mock">{copy.forecastMockNote}</span>
               </div>
-            ))}
-          </div>
-          <div className="wp-forecast-legend">
-            <span>Daily high</span>
-            <span>Daily low</span>
-            <span>Chance of rain</span>
-          </div>
-        </section>
-      </div>
 
-      <div className="wp-bottom-row">
-        <section className="wp-card wp-risk-card">
-          <div className="wp-section-title">
-            <span className="wp-card-icon risk"><Icon name="info" size={20} /></span>
-            <div>
-              <h2>AI Crop Risk Prediction</h2>
-              <p>Rules-based agro-meteorological disease model</p>
-            </div>
-          </div>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+                {forecast.map((day) => (
+                  <div
+                    key={day.dateLabel}
+                    className="flex flex-col items-center rounded-xl border border-[#DCE6DE] bg-[#F8FBF8] p-3 text-center"
+                  >
+                    <strong className="text-sm text-[#26352B]">{day.dayLabel}</strong>
+                    <span className="text-xs text-[#56695D]">{day.dateLabel}</span>
+                    <div className="my-2 text-base font-bold text-[#26352B]">
+                      {day.high}° <span className="text-xs font-normal text-[#56695D]">/ {day.low}°</span>
+                    </div>
+                    <span className="sm-badge sm-badge-green">
+                      {copy.rainChance}: {day.rainChance}%
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
-          <div className="wp-risk-summary">
-            <span className="wp-risk-alert-icon">!</span>
-            <div className="wp-risk-name">
-              <strong>{risk.level} Risk Alert</strong>
-              <span>for {risk.disease || 'Crop Disease'} in {risk.disease?.includes('Cotton') ? 'Cotton' : 'Tomato'}</span>
-            </div>
-            <div className="wp-severity"><span>Severity</span><strong>{risk.severity}</strong></div>
-          </div>
+          {/* Relevant Tomato Crop Advisory */}
+          {advisory && (
+            <section className="sm-card-tinted" aria-label={copy.advisoryTitle}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 text-base font-bold text-[#26352B]">
+                  <Icon name="sprout" size={20} className="text-[#246B3C]" />
+                  <span>{copy.advisoryTitle}</span>
+                </h2>
+                <span
+                  className={`sm-badge ${
+                    advisory.riskLevel === 'High'
+                      ? 'sm-badge-danger'
+                      : advisory.riskLevel === 'Moderate'
+                      ? 'sm-badge-warn'
+                      : 'sm-badge-green'
+                  }`}
+                >
+                  {copy.riskLabel(advisory.riskLevel)}
+                </span>
+              </div>
 
-          <div className="wp-risk-details">
-            <div><span>Risk Level</span><strong className="wp-moderate">{risk.level} ({risk.percentage}%)</strong></div>
-            <div><span>Window</span><strong>Next 2–3 days</strong></div>
-            <div><span>Favorable Trigger</span><strong>Humidity &gt;{weather.humidity > 85 ? '85' : '75'}%</strong></div>
-            <div><span>Target Crop</span><strong>{risk.disease?.includes('Cotton') ? 'Cotton (Gossypium)' : 'Tomato (Solanaceae)'}</strong></div>
-          </div>
-          <Link to="/guidance" className="wp-secondary-link">
-            <span>View disease prevention protocol</span>
-            <Icon name="arrow" size={15} />
-          </Link>
-        </section>
+              <ul className="mt-3 space-y-2 text-sm text-[#26352B]">
+                {advisory.tips.map((tip, idx) => (
+                  <li key={idx} className="flex items-start gap-2.5">
+                    <Icon name="check" size={16} className="mt-1 shrink-0 text-[#246B3C]" />
+                    <span>{tip}</span>
+                  </li>
+                ))}
+              </ul>
 
-        <section className="wp-card wp-impact-card">
-          <div className="wp-section-title">
-            <span className="wp-card-icon impact"><Icon name="leaf" size={20} /></span>
-            <div>
-              <h2>Weather Causality Analysis</h2>
-              <p>Why is your field under disease pressure?</p>
-            </div>
-          </div>
-
-          <div className="wp-impact-disease">
-            <div className="wp-impact-disease-icon"><Icon name="leaf" size={19} /></div>
-            <div className="wp-impact-copy">
-              <strong>Foliar Blight <span>(Tomato)</span></strong>
-              <p>Continuous canopy moisture allows fungal conidia to germinate within 4 to 8 hours.</p>
-            </div>
-            <span className="wp-medium-badge">Active Alert</span>
-          </div>
-
-          <div className="wp-why-risk">
-            <h3>Weather Factors:</h3>
-            <ul>
-              <li>High average humidity (78%) prolongs leaf wetness.</li>
-              <li>Scattered rainfall forecast for Friday (60% probability).</li>
-              <li>Day temperatures of 28–30°C provide optimal sporulation range.</li>
-            </ul>
-          </div>
-        </section>
-
-        <section className="wp-card wp-actions-card">
-          <div className="wp-section-title">
-            <span className="wp-card-icon actions"><Icon name="check" size={20} /></span>
-            <div>
-              <h2>Agronomist Action Checklist</h2>
-              <p>Immediate steps to protect field yield</p>
-            </div>
-          </div>
-
-          <ul className="wp-action-list">
-            <li>
-              <span className="wp-action-number">01</span>
-              <span>
-                <strong>Inspect lower leaves</strong>
-                <small>Look for small concentric target spots on oldest foliage.</small>
-              </span>
-              <Icon name="arrow" size={15} />
-            </li>
-            <li>
-              <span className="wp-action-number">02</span>
-              <span>
-                <strong>Preventive spray before rain</strong>
-                <small>Apply Mancozeb 75% WP @ 2.5 g/L prior to Friday drizzle.</small>
-              </span>
-              <Icon name="arrow" size={15} />
-            </li>
-            <li>
-              <span className="wp-action-number">03</span>
-              <span>
-                <strong>Halt overhead irrigation</strong>
-                <small>Use only drip lines to prevent splashing soil onto leaves.</small>
-              </span>
-              <Icon name="arrow" size={15} />
-            </li>
-            <li>
-              <span className="wp-action-number">04</span>
-              <span>
-                <strong>Prune ground-touching foliage</strong>
-                <small>Improves ventilation and halts soil-borne spore transit.</small>
-              </span>
-              <Icon name="arrow" size={15} />
-            </li>
-          </ul>
-        </section>
-      </div>
-
-      <p className="wp-footer-note">
-        <Icon name="info" size={15} /> Weather risk warnings are predictive advisories based on documented agricultural rules and do not constitute a confirmed field diagnosis.
-      </p>
+              <div className="mt-4">
+                <Link to="/scan" className="sm-btn-primary">
+                  <Icon name="camera" size={18} />
+                  <span>{copy.checkLeafBtn}</span>
+                </Link>
+              </div>
+            </section>
+          )}
+        </>
+      )}
     </div>
   )
 }

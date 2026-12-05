@@ -1,345 +1,349 @@
-import { useState, useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Icon } from '../components/Icons.jsx'
-import { useTranslation, useLanguage } from '../i18n.jsx'
-import { apiGetWeather } from '../lib/api.js'
-import './Dashboard.css'
+import { useLanguage } from '../i18n.jsx'
+import { useAuth } from '../context/AuthContext.jsx'
+import { getLocalFarmProfile } from '../services/authService.js'
+import { fetchWeatherReport } from '../services/weatherService.js'
+import { fetchDiagnosisHistory } from '../services/detectionService.js'
 
-const DEFAULT_WEATHER = {
-  location: 'Pune, Maharashtra',
-  temperature: 28,
-  feelsLike: 31,
-  humidity: 78,
-  windSpeed: 8,
-  rainfall: 0,
-  condition: 'Partly Cloudy',
-  diseaseRisk: {
-    level: 'Moderate',
-    disease: 'Early Blight',
-    severity: 'Medium',
-    percentage: 68,
+const COPY = {
+  en: {
+    welcomeNamed: (name) => `Welcome, ${name}`,
+    welcomeGuest: 'Welcome, Farmer',
+    subtitle: 'Check your crops early and get simple advice in your language.',
+    detectTitle: 'Check Your Crop for Disease',
+    detectDesc: 'Take or upload a clear photo of a leaf to see what is wrong and how to treat it.',
+    detectBtn: 'Detect Crop Disease',
+    weatherTitle: 'Today’s Weather',
+    viewWeather: 'Full Weather & Tomato Advice',
+    humidity: 'Humidity',
+    rain: 'Rain',
+    weatherUnavailable: 'Live weather is unavailable right now.',
+    openWeather: 'Check Weather Page',
+    recentTitle: 'Recent Diagnosis',
+    viewAllHistory: 'View History',
+    noHistory: 'No leaf checks yet.',
+    noHistoryDesc: 'Your recent crop checks will appear here.',
+    openResult: 'Open Result',
+    healthy: 'Healthy',
+    uncertain: 'Uncertain',
+    detected: 'Detected',
+    voiceTitle: 'Ask by Voice',
+    voiceDesc: 'Speak or type a farming question',
+    guideTitle: 'Crop Disease Guide',
+    guideDesc: 'Read common symptoms & care tips',
+    loading: 'Loading...',
+  },
+  mr: {
+    welcomeNamed: (name) => `नमस्कार, ${name}`,
+    welcomeGuest: 'नमस्कार, शेतकरी मित्र',
+    subtitle: 'पिकावरील रोग लवकर ओळखा आणि सोप्या भाषेत उपाय मिळवा.',
+    detectTitle: 'पिकाचा रोग तपासा',
+    detectDesc: 'पानाचा स्पष्ट फोटो काढा किंवा अपलोड करा आणि रोग व उपाय पहा.',
+    detectBtn: 'पीक रोग तपासणी सुरू करा',
+    weatherTitle: 'आजचे हवामान',
+    viewWeather: 'सविस्तर हवामान व टोमॅटो सल्ला',
+    humidity: 'आर्द्रता',
+    rain: 'पाऊस',
+    weatherUnavailable: 'थेट हवामान माहिती सध्या उपलब्ध नाही.',
+    openWeather: 'हवामान पान पहा',
+    recentTitle: 'मागील तपासणी',
+    viewAllHistory: 'सर्व इतिहास पहा',
+    noHistory: 'अद्याप कोणतीही तपासणी नाही.',
+    noHistoryDesc: 'तुम्ही तपासलेल्या पानांची माहिती येथे दिसेल.',
+    openResult: 'निकाल पहा',
+    healthy: 'निरोगी',
+    uncertain: 'अनिश्चित',
+    detected: 'रोग आढळला',
+    voiceTitle: 'आवाजात प्रश्न विचारा',
+    voiceDesc: 'शेतीविषयक प्रश्न बोला किंवा लिहा',
+    guideTitle: 'पीक रोग माहिती',
+    guideDesc: 'रोगांची लक्षणे व घरगुती उपाय वाचा',
+    loading: 'लोड होत आहे...',
+  },
+  hi: {
+    welcomeNamed: (name) => `नमस्ते, ${name}`,
+    welcomeGuest: 'नमस्ते, किसान साथी',
+    subtitle: 'अपनी फसल की समय पर जांच करें और आसान भाषा में सलाह पाएं।',
+    detectTitle: 'फसल रोग की जांच करें',
+    detectDesc: 'पत्ती की साफ फोटो लें या अपलोड करें और रोग व सही उपचार जानें।',
+    detectBtn: 'रोग जांच शुरू करें',
+    weatherTitle: 'आज का मौसम',
+    viewWeather: 'पूरा मौसम व टमाटर सलाह देखें',
+    humidity: 'नमी',
+    rain: 'बारिश',
+    weatherUnavailable: 'लाइव मौसम जानकारी अभी उपलब्ध नहीं है।',
+    openWeather: 'मौसम पेज खोलें',
+    recentTitle: 'ताजा जांच',
+    viewAllHistory: 'पूरा इतिहास देखें',
+    noHistory: 'अभी तक कोई जांच नहीं हुई है।',
+    noHistoryDesc: 'आपकी फसल जांच की जानकारी यहां दिखेगी।',
+    openResult: 'रिपोर्ट देखें',
+    healthy: 'स्वस्थ',
+    uncertain: 'अनिश्चित',
+    detected: 'रोग मिला',
+    voiceTitle: 'बोलकर सवाल पूछें',
+    voiceDesc: 'खेती से जुड़ा सवाल बोलें या लिखें',
+    guideTitle: 'फसल रोग गाइड',
+    guideDesc: 'लक्षण और बचाव के तरीके पढ़ें',
+    loading: 'लोड हो रहा है...',
   },
 }
 
 export default function Dashboard() {
-  const t = useTranslation()
   const { language } = useLanguage()
+  const { user, isAuthenticated } = useAuth()
+  const copy = COPY[language] || COPY.en
 
-  const [weatherData, setWeatherData] = useState(DEFAULT_WEATHER)
-  const [weatherLoading, setWeatherLoading] = useState(false)
+  const profile = getLocalFarmProfile()
+  const displayName = user?.name || profile.farmerName || ''
+  const district = profile.district || 'Pune'
 
-  // Fetch live weather from backend API
+  const [weatherState, setWeatherState] = useState({ loading: true, available: false, weather: null })
+  const [recentScan, setRecentScan] = useState(null)
+  const [historyLoading, setHistoryLoading] = useState(true)
+
   useEffect(() => {
-    const savedDistrict = localStorage.getItem('shetimitra-district') || 'Pune'
-    setWeatherLoading(true)
-
-    apiGetWeather(savedDistrict)
-      .then((res) => {
-        if (res?.data && res.data.available !== false) {
-          setWeatherData(res.data)
-        }
+    let active = true
+    fetchWeatherReport(district).then((res) => {
+      if (!active) return
+      setWeatherState({
+        loading: false,
+        available: res.available,
+        weather: res.weather || null,
       })
-      .catch((err) => {
-        console.warn('Weather service offline, using regional defaults:', err.message)
+    })
+    return () => {
+      active = false
+    }
+  }, [district])
+
+  useEffect(() => {
+    let active = true
+    setHistoryLoading(true)
+    fetchDiagnosisHistory({ isAuthenticated })
+      .then((res) => {
+        if (!active) return
+        setRecentScan(res.items?.[0] || null)
       })
       .finally(() => {
-        setWeatherLoading(false)
+        if (active) setHistoryLoading(false)
       })
-  }, [])
+    return () => {
+      active = false
+    }
+  }, [isAuthenticated])
 
-  const risk = weatherData.diseaseRisk || DEFAULT_WEATHER.diseaseRisk
-
-  // Translations for mobile labels
-  const labels = {
-    greeting:
-      language === 'mr'
-        ? 'शेतकरी मित्रा, स्वागत आहे!'
-        : language === 'hi'
-        ? 'किसान साथी, आपका स्वागत है!'
-        : 'Welcome, Farmer!',
-    greetingSub:
-      language === 'mr'
-        ? 'तुमचा विश्वासू AI शेती सल्लागार'
-        : language === 'hi'
-        ? 'आपका विश्वसनीय AI कृषि सलाहकार'
-        : 'Your trusted AI crop health companion',
-    checkCropTitle:
-      language === 'mr' ? 'पीक रोग तपासणी' : language === 'hi' ? 'फसल रोग जांच' : 'Check Your Crop',
-    checkCropDesc:
-      language === 'mr'
-        ? 'पानाचा फोटो काढून रोगांची अचूक तपासणी व उपाय जाणून घ्या.'
-        : language === 'hi'
-        ? 'पत्ती की तस्वीर लें और संभावित रोगों की जांच व उपचार जानें।'
-        : 'Take a photo of a leaf to check for possible crop problems.',
-    takePhoto: language === 'mr' ? 'फोटो काढा' : language === 'hi' ? 'फोटो लें' : 'Take a Photo',
-    chooseGallery:
-      language === 'mr' ? 'गॅलरीमधून निवडा' : language === 'hi' ? 'गैलरी से चुनें' : 'Choose from Gallery',
-    askAiTitle:
-      language === 'mr' ? 'शेतीविषयक प्रश्न विचारा' : language === 'hi' ? 'खेती के सवाल पूछें' : 'Ask Your Farming Question',
-    askAiSub:
-      language === 'mr'
-        ? 'मराठी, हिंदी किंवा इंग्रजीत बोला किंवा टाइप करा.'
-        : language === 'hi'
-        ? 'मराठी, हिन्दी या अंग्रेजी में बोलें या लिखें।'
-        : 'Ask questions about your crops in Marathi, Hindi, or English.',
-    startSpeaking:
-      language === 'mr' ? 'बोलायला सुरुवात करा' : language === 'hi' ? 'बोलना शुरू करें' : 'Start Speaking',
-    typeQuestion:
-      language === 'mr' ? 'प्रश्न टाइप करा' : language === 'hi' ? 'सवाल लिखें' : 'Type a Question',
-    viewWeatherDetails:
-      language === 'mr' ? 'हवामान तपशील पाहा' : language === 'hi' ? 'मौसम विवरण देखें' : 'View Weather Details',
-    howToCheck:
-      language === 'mr' ? 'पिकाची तपासणी कशी करावी?' : language === 'hi' ? 'फसल की जांच कैसे करें?' : 'How to Check My Crop',
-    tipsHeading:
-      language === 'mr' ? 'महत्त्वाचे शेती सल्ले' : language === 'hi' ? 'जरूरी कृषि सलाह' : 'Field Health Tips',
-    viewAllTips:
-      language === 'mr' ? 'सर्व सल्ले पाहा →' : language === 'hi' ? 'सभी सलाह देखें →' : 'View All Guidance →',
-    historyTitle:
-      language === 'mr' ? 'मागील तपासणी इतिहास' : language === 'hi' ? 'पिछला जांच इतिहास' : 'Scan History',
-    historyDesc:
-      language === 'mr'
-        ? 'तुमचे मागील पानांचे रोग निदान व फवारणी अहवाल तपासा.'
-        : language === 'hi'
-        ? 'अपनी पिछली पत्ती जांच रिपोर्ट और छिड़काव सलाह देखें।'
-        : 'View your previous leaf diagnoses and advisory reports.',
-    viewAllHistory:
-      language === 'mr' ? 'इतिहास उघडा →' : language === 'hi' ? 'इतिहास देखें →' : 'View All Scans →',
+  const formatDate = (iso) => {
+    try {
+      return new Date(iso).toLocaleDateString('en-IN', {
+        day: 'numeric',
+        month: 'short',
+      })
+    } catch {
+      return ''
+    }
   }
 
-  // Exactly two compact field tips for the home screen
-  const tips = [
-    {
-      id: 'tip-1',
-      title:
-        language === 'mr'
-          ? 'टोमॅटोवरील काळे/तपकिरी डाग'
-          : language === 'hi'
-          ? 'टमाटर पत्तियों पर भूरे धब्बे'
-          : 'Brown Spots on Tomato Leaves',
-      desc:
-        language === 'mr'
-          ? 'खालच्या पानांवर गोल रिंग डाग दिसल्यास तातडीने मँकोझेब फवारा.'
-          : language === 'hi'
-          ? 'निचली पत्तियों पर संकेंद्रित छल्लों की जांच करें और फफूंदनाशक दें।'
-          : 'Check lower foliage for dark concentric target spots and yellowing.',
-      image: 'photo-1592841200221-a6898f307baa',
-    },
-    {
-      id: 'tip-2',
-      title:
-        language === 'mr'
-          ? 'कापूस गुलाबी बोंडअळी पूर्वसूचना'
-          : language === 'hi'
-          ? 'कपास गुलाबी सुंडी अलर्ट'
-          : 'Cotton Pink Bollworm Alert',
-      desc:
-        language === 'mr'
-          ? 'लहान बोंडांवर बारीक छिद्रे तपासा व एकरी ५ फेरोमोन सापळे लावा.'
-          : language === 'hi'
-          ? 'छोटे गोल बोंडों पर छेद जांचें व प्रति एकड़ 5 फेरोमोन ट्रैप लगाएं।'
-          : 'Inspect young green bolls for tiny entry holes and install traps.',
-      image: 'photo-1595872018818-97555653a011',
-    },
-  ]
-
   return (
-    <div className="dash-mobile-container">
-      {/* 1. SHORT WELCOME HEADER */}
-      <section className="dash-welcome-strip">
-        <div className="dash-welcome-text">
-          <h1>{labels.greeting}</h1>
-          <p>{labels.greetingSub}</p>
-        </div>
-        <div className="dash-welcome-pill">
-          <span className="live-dot" aria-hidden="true" />
-          <span>AI Active</span>
+    <div className="sm-page">
+      {/* 1. Simple Welcome Section */}
+      <header className="sm-page-header">
+        <h1 className="sm-page-title">
+          {displayName ? copy.welcomeNamed(displayName) : copy.welcomeGuest}
+        </h1>
+        <p className="sm-page-subtitle">{copy.subtitle}</p>
+      </header>
+
+      {/* 2. One Prominent Detect Crop Disease Action */}
+      <section
+        className="rounded-2xl bg-[#246B3C] p-6 text-white shadow-soft sm:p-7"
+        aria-label={copy.detectTitle}
+      >
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-4">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/15 text-white">
+              <Icon name="camera" size={24} />
+            </div>
+            <div>
+              <h2 className="text-xl font-bold leading-snug text-white">{copy.detectTitle}</h2>
+              <p className="mt-1 max-w-lg text-sm leading-relaxed text-[#E2F0E5]">
+                {copy.detectDesc}
+              </p>
+            </div>
+          </div>
+
+          <Link
+            to="/scan"
+            className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-base font-bold text-[#246B3C] transition hover:bg-[#EEF5EF]"
+          >
+            <Icon name="camera" size={20} />
+            <span>{copy.detectBtn}</span>
+          </Link>
         </div>
       </section>
 
-      {/* DESKTOP 2-COLUMN / MOBILE SINGLE-STREAM WRAPPER */}
-      <div className="dash-stream-layout">
-        {/* PRIMARY STREAM (Left on Desktop, Top on Mobile) */}
-        <div className="dash-primary-stream">
-          {/* 2. PROMINENT "CHECK YOUR CROP" PRIMARY ACTION CARD */}
-          <section className="crop-check-card" aria-label="Crop disease detection">
-            <div className="ccc-header">
-              <div className="ccc-icon-badge">
-                <Icon name="camera" size={24} />
-              </div>
-              <div className="ccc-title-wrap">
-                <span className="ccc-overline">PRIMARY TOOL</span>
-                <h2>{labels.checkCropTitle}</h2>
+      {/* 3. Small Weather Summary & Recent Diagnosis Preview */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {/* Weather Summary Card */}
+        <section className="sm-card flex flex-col justify-between gap-4" aria-label={copy.weatherTitle}>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EEF5EF] text-[#246B3C]">
+                <Icon name="weather" size={20} />
+              </span>
+              <div>
+                <h2 className="text-base font-bold text-[#26352B]">{copy.weatherTitle}</h2>
+                <p className="text-xs text-[#56695D]">{weatherState.weather?.location || district}</p>
               </div>
             </div>
+          </div>
 
-            <p className="ccc-description">{labels.checkCropDesc}</p>
-
-            <div className="ccc-actions-row">
-              <Link to="/scan" className="ccc-btn primary">
-                <Icon name="camera" size={19} />
-                <span>{labels.takePhoto}</span>
-              </Link>
-
-              <Link to="/scan" className="ccc-btn secondary">
-                <Icon name="leaf" size={18} />
-                <span>{labels.chooseGallery}</span>
-              </Link>
-            </div>
-          </section>
-
-          {/* 3. SIMPLIFIED CROP DISEASE RISK ALERT (FARMER-FRIENDLY LANGUAGE) */}
-          {risk && risk.level !== 'Low' && (
-            <section className="crop-alert-box" role="alert" aria-label="Crop risk warning">
-              <div className="cab-icon-wrap">
-                <span className="cab-alert-badge">!</span>
-              </div>
-              <div className="cab-content">
-                <div className="cab-badge-row">
-                  <span className="cab-risk-level">{risk.level} Risk</span>
-                  <span className="cab-crop-tag">Tomato & Foliar Crops</span>
+          {weatherState.loading ? (
+            <div className="py-4 text-sm text-[#56695D]">{copy.loading}</div>
+          ) : weatherState.available && weatherState.weather ? (
+            <div className="flex items-center justify-between gap-4 rounded-xl bg-[#EEF5EF] p-4">
+              <div>
+                <div className="text-3xl font-bold text-[#26352B]">
+                  {weatherState.weather.temperature}°C
                 </div>
-                <h3 className="cab-title">
-                  {language === 'mr'
-                    ? 'करपा रोगाची शक्यता'
-                    : language === 'hi'
-                    ? 'झुलसा रोग की संभावना'
-                    : 'Possible Risk: Early Blight'}
-                </h3>
-                <p className="cab-description">
-                  {language === 'mr'
-                    ? 'हवेतील अधिक आर्द्रतेमुळे पानावरील करपा वाढू शकतो. खालची पाने तपासा.'
-                    : language === 'hi'
-                    ? 'अधिक नमी के कारण पत्तियों पर धब्बे बढ़ सकते हैं। निचली पत्तियां जांचें।'
-                    : 'Check your tomato leaves for small brown circular spots.'}
+                <p className="mt-0.5 text-sm capitalize text-[#56695D]">
+                  {weatherState.weather.condition}
                 </p>
-                <Link to="/guidance" className="cab-action-link">
-                  <span>{labels.howToCheck}</span>
-                  <Icon name="arrow" size={14} />
-                </Link>
               </div>
-            </section>
+              <div className="flex flex-col gap-1 text-right text-sm text-[#26352B]">
+                <span>
+                  {copy.humidity}: <strong>{weatherState.weather.humidity}%</strong>
+                </span>
+                <span>
+                  {copy.rain}: <strong>{weatherState.weather.rainfall} mm</strong>
+                </span>
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-[#DCE6DE] bg-[#F8FBF8] p-4 text-sm text-[#56695D]">
+              {copy.weatherUnavailable}
+            </div>
           )}
 
-          {/* 4. COMPACT ASK AI VOICE/TEXT ENTRY POINT */}
-          <section className="ask-ai-card" aria-label="Voice Assistant Entry">
-            <div className="aac-header">
-              <div className="aac-icon">
-                <Icon name="mic" size={22} />
-              </div>
-              <div className="aac-titles">
-                <h2>{labels.askAiTitle}</h2>
-                <p>{labels.askAiSub}</p>
-              </div>
-            </div>
+          <Link
+            to="/weather"
+            className="inline-flex items-center justify-between text-sm font-semibold text-[#246B3C] hover:underline"
+          >
+            <span>{weatherState.available ? copy.viewWeather : copy.openWeather}</span>
+            <Icon name="arrow" size={16} />
+          </Link>
+        </section>
 
-            <div className="aac-actions-row">
-              <Link to="/assistant" className="aac-voice-btn">
-                <Icon name="mic" size={18} />
-                <span>{labels.startSpeaking}</span>
-              </Link>
-
-              <Link to="/assistant" className="aac-type-btn">
-                <span>{labels.typeQuestion}</span>
-                <Icon name="arrow" size={14} />
-              </Link>
-            </div>
-
-            {/* Max two compact suggestion chips */}
-            <div className="aac-chips-row">
-              <Link to="/assistant" className="aac-chip">
-                <span>💬 {language === 'mr' ? 'करपा नियंत्रण उपाय' : language === 'hi' ? 'झुलसा रोकथाम' : 'Blight Spray Remedy'}</span>
-              </Link>
-              <Link to="/assistant" className="aac-chip">
-                <span>💬 {language === 'mr' ? 'बोंडअळी सापळे' : language === 'hi' ? 'सुंडी ट्रैप' : 'Bollworm Traps'}</span>
-              </Link>
-            </div>
-          </section>
-
-          {/* 5. SCAN HISTORY SHORTCUT CARD */}
-          <section className="history-shortcut-card">
-            <div className="hsc-left">
-              <div className="hsc-icon">
+        {/* Recent Diagnosis Preview Card */}
+        <section className="sm-card flex flex-col justify-between gap-4" aria-label={copy.recentTitle}>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EEF5EF] text-[#246B3C]">
                 <Icon name="history" size={20} />
-              </div>
-              <div>
-                <h3>{labels.historyTitle}</h3>
-                <p>{labels.historyDesc}</p>
-              </div>
+              </span>
+              <h2 className="text-base font-bold text-[#26352B]">{copy.recentTitle}</h2>
             </div>
-            <Link to="/history" className="hsc-link-btn">
-              <span>{labels.viewAllHistory}</span>
+            <Link to="/history" className="text-xs font-semibold text-[#246B3C] hover:underline">
+              {copy.viewAllHistory}
             </Link>
-          </section>
-        </div>
+          </div>
 
-        {/* SECONDARY STREAM (Right on Desktop, Bottom on Mobile) */}
-        <aside className="dash-secondary-stream">
-          {/* 6. COMPACT MOBILE WEATHER CARD */}
-          <section className="compact-weather-card" aria-label="Current field weather">
-            <div className="cwc-top-row">
-              <div className="cwc-location-wrap">
-                <span className="cwc-overline">WEATHER</span>
-                <h3 className="cwc-location">
-                  {weatherData.location.split(',')[0]} · <strong className="cwc-temp">{weatherData.temperature}°C</strong>
-                </h3>
-                <span className="cwc-condition">{weatherData.condition}</span>
-              </div>
-              <div className="cwc-weather-icon">
-                <Icon name="weather" size={32} />
-              </div>
-            </div>
+          {historyLoading ? (
+            <div className="py-4 text-sm text-[#56695D]">{copy.loading}</div>
+          ) : recentScan ? (
+            <Link
+              to={`/result/${recentScan.id}`}
+              state={{ result: recentScan }}
+              className="flex items-center gap-3.5 rounded-xl border border-[#DCE6DE] bg-[#F8FBF8] p-3 transition hover:border-[#246B3C]"
+            >
+              {recentScan.imageUrl ? (
+                <img
+                  src={recentScan.imageUrl}
+                  alt={recentScan.diseaseName}
+                  className="h-16 w-16 shrink-0 rounded-lg object-cover bg-[#EEF5EF]"
+                />
+              ) : (
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg bg-[#EEF5EF] text-[#246B3C]">
+                  <Icon name="leaf" size={24} />
+                </div>
+              )}
 
-            {/* Compact Secondary Metrics Row */}
-            <div className="cwc-metrics-row">
-              <div className="cwc-metric">
-                <span className="cwc-metric-label">Humidity</span>
-                <strong className="cwc-metric-val">{weatherData.humidity}%</strong>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`sm-badge ${
+                      recentScan.status === 'healthy'
+                        ? 'sm-badge-green'
+                        : recentScan.status === 'uncertain'
+                        ? 'sm-badge-warn'
+                        : 'sm-badge-danger'
+                    }`}
+                  >
+                    {recentScan.status === 'healthy'
+                      ? copy.healthy
+                      : recentScan.status === 'uncertain'
+                      ? copy.uncertain
+                      : copy.detected}
+                  </span>
+                  <span className="text-xs text-[#56695D]">{formatDate(recentScan.createdAt)}</span>
+                </div>
+                <p className="mt-1 truncate text-sm font-bold text-[#26352B]">
+                  {recentScan.diseaseName}
+                </p>
+                <p className="text-xs text-[#56695D]">{recentScan.cropType}</p>
               </div>
-              <span className="cwc-metric-divider">|</span>
-              <div className="cwc-metric">
-                <span className="cwc-metric-label">Wind</span>
-                <strong className="cwc-metric-val">{weatherData.windSpeed} km/h</strong>
-              </div>
-              <span className="cwc-metric-divider">|</span>
-              <div className="cwc-metric">
-                <span className="cwc-metric-label">Rainfall</span>
-                <strong className="cwc-metric-val">{weatherData.rainfall} mm</strong>
-              </div>
-            </div>
 
-            <Link to="/weather" className="cwc-footer-btn">
-              <span>{labels.viewWeatherDetails}</span>
-              <Icon name="arrow" size={15} />
+              <Icon name="chevronRight" size={18} className="shrink-0 text-[#56695D]" />
             </Link>
-          </section>
-
-          {/* 7. COMPACT FIELD HEALTH TIPS (MAX 2 RELEVANT TIPS) */}
-          <section className="compact-tips-section" aria-label="Field health guidance">
-            <div className="cts-header">
-              <h3>{labels.tipsHeading}</h3>
-              <Link to="/guidance" className="cts-see-all">
-                {labels.viewAllTips}
-              </Link>
+          ) : (
+            <div className="rounded-xl border border-[#DCE6DE] bg-[#F8FBF8] p-4">
+              <p className="text-sm font-semibold text-[#26352B]">{copy.noHistory}</p>
+              <p className="mt-0.5 text-xs text-[#56695D]">{copy.noHistoryDesc}</p>
             </div>
+          )}
 
-            <div className="cts-list">
-              {tips.map((tip) => (
-                <Link to="/guidance" key={tip.id} className="cts-item">
-                  <img
-                    src={`https://images.unsplash.com/${tip.image}?w=140&h=100&fit=crop`}
-                    alt=""
-                    className="cts-thumb"
-                  />
-                  <div className="cts-item-copy">
-                    <strong>{tip.title}</strong>
-                    <p>{tip.desc}</p>
-                  </div>
-                  <Icon name="chevronRight" size={16} className="cts-arrow" />
-                </Link>
-              ))}
-            </div>
-          </section>
-        </aside>
+          <Link
+            to={recentScan ? `/result/${recentScan.id}` : '/scan'}
+            state={recentScan ? { result: recentScan } : undefined}
+            className="inline-flex items-center justify-between text-sm font-semibold text-[#246B3C] hover:underline"
+          >
+            <span>{recentScan ? copy.openResult : copy.detectBtn}</span>
+            <Icon name="arrow" size={16} />
+          </Link>
+        </section>
+      </div>
+
+      {/* 4. Minimal Helpful Shortcuts */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Link
+          to="/assistant"
+          className="sm-card flex items-center gap-3.5 transition hover:border-[#246B3C]"
+        >
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#EEF5EF] text-[#246B3C]">
+            <Icon name="mic" size={20} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <strong className="block text-sm font-bold text-[#26352B]">{copy.voiceTitle}</strong>
+            <span className="block text-xs text-[#56695D]">{copy.voiceDesc}</span>
+          </div>
+          <Icon name="chevronRight" size={18} className="text-[#56695D]" />
+        </Link>
+
+        <Link
+          to="/guidance"
+          className="sm-card flex items-center gap-3.5 transition hover:border-[#246B3C]"
+        >
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#EEF5EF] text-[#246B3C]">
+            <Icon name="book" size={20} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <strong className="block text-sm font-bold text-[#26352B]">{copy.guideTitle}</strong>
+            <span className="block text-xs text-[#56695D]">{copy.guideDesc}</span>
+          </div>
+          <Icon name="chevronRight" size={18} className="text-[#56695D]" />
+        </Link>
       </div>
     </div>
   )
