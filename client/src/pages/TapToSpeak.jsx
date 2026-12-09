@@ -3,11 +3,18 @@ import { Link } from 'react-router-dom'
 import { Icon } from '../components/Icons.jsx'
 import { useLanguage } from '../i18n.jsx'
 import { askFarmingAssistant } from '../services/assistantService.js'
+import './TapToSpeak.css'
 
 const COPY = {
   en: {
-    title: 'Voice Farming Help',
-    subtitle: 'Tap the mic and ask a question, or type below.',
+    title: 'Voice Help',
+    subtitle: 'Ask farming questions and get clear, practical advice.',
+    askHeading: 'Ask in Your Language',
+    askDescription: 'Speak naturally and get help with your crops.',
+    quickQuestions: 'Quick questions',
+    conversation: 'Your conversation',
+    conversationHint: 'Ask about crop health, pests, watering, and more.',
+    languageName: 'English',
     tapSpeak: 'Tap to Speak',
     listening: 'Listening... Tap again to send',
     placeholder: 'Type your farming question...',
@@ -28,7 +35,13 @@ const COPY = {
   },
   mr: {
     title: 'आवाज शेती मदत',
-    subtitle: 'माईकवर दाबून प्रश्न विचारा किंवा खाली टाइप करा.',
+    subtitle: 'शेतीविषयक प्रश्न विचारा आणि सोपा, उपयुक्त सल्ला मिळवा.',
+    askHeading: 'तुमच्या भाषेत विचारा',
+    askDescription: 'नैसर्गिकपणे बोला आणि पिकांसाठी मदत मिळवा.',
+    quickQuestions: 'झटपट प्रश्न',
+    conversation: 'तुमचा संवाद',
+    conversationHint: 'पीक आरोग्य, कीड, पाणी आणि इतर प्रश्न विचारा.',
+    languageName: 'मराठी',
     tapSpeak: 'बोलण्यासाठी दाबा',
     listening: 'ऐकत आहे... पाठवण्यासाठी पुन्हा दाबा',
     placeholder: 'तुमचा शेतीविषयक प्रश्न लिहा...',
@@ -49,7 +62,13 @@ const COPY = {
   },
   hi: {
     title: 'आवाज खेती मदद',
-    subtitle: 'माइक दबाकर सवाल पूछें या नीचे लिखें।',
+    subtitle: 'खेती के सवाल पूछें और आसान, उपयोगी सलाह पाएं।',
+    askHeading: 'अपनी भाषा में पूछें',
+    askDescription: 'स्वाभाविक रूप से बोलें और फसल की मदद पाएं।',
+    quickQuestions: 'झटपट सवाल',
+    conversation: 'आपकी बातचीत',
+    conversationHint: 'फसल, कीट, सिंचाई और देखभाल के बारे में पूछें।',
+    languageName: 'हिंदी',
     tapSpeak: 'बोलने के लिए दबाएं',
     listening: 'सुन रहे हैं... भेजने के लिए फिर दबाएं',
     placeholder: 'अपना खेती का सवाल लिखें...',
@@ -209,120 +228,132 @@ export default function TapToSpeak() {
   }
 
   return (
-    <div className="sm-page">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="sm-page-header">
-          <h1 className="sm-page-title">{copy.title}</h1>
-          <p className="sm-page-subtitle">{copy.subtitle}</p>
+    <div className="vh-page">
+      <header className="vh-page-header">
+        <div>
+          <p className="vh-eyebrow">ShetiMitra AI</p>
+          <h1>{copy.title}</h1>
+          <p className="vh-page-subtitle">{copy.subtitle}</p>
         </div>
-
-        <Link to="/scan" className="sm-btn-secondary">
-          <Icon name="camera" size={17} />
-          <span>{copy.checkLeaf}</span>
-        </Link>
+        <span className="vh-language-pill">
+          <Icon name="globe" size={16} />
+          {copy.languageName}
+        </span>
       </header>
 
-      {/* Big Simple Tap-to-Speak Card */}
-      <section className="sm-card flex flex-col items-center gap-3 py-6 text-center">
-        <button
-          type="button"
-          onClick={toggleVoice}
-          className={`flex h-20 w-20 items-center justify-center rounded-full transition ${
-            listening
-              ? 'bg-[#9C2F26] text-white ring-8 ring-[#FDF2F1]'
-              : 'bg-[#246B3C] text-white ring-8 ring-[#EEF5EF] hover:bg-[#1D5730]'
-          }`}
-          aria-label={listening ? copy.listening : copy.tapSpeak}
-        >
-          <Icon name={listening ? 'check' : 'mic'} size={34} />
-        </button>
-        <strong className="text-base text-[#26352B]">
-          {listening ? copy.listening : copy.tapSpeak}
-        </strong>
-        {error && (
-          <p role="alert" className="text-sm text-[#9C2F26]">
-            {error}
-          </p>
-        )}
-      </section>
+      <div className="vh-layout">
+        <section className="vh-voice-card" aria-labelledby="vh-voice-heading">
+          <div className="vh-voice-intro">
+            <span className="vh-voice-kicker"><Icon name="leaf" size={15} /> ShetiMitra AI</span>
+            <h2 id="vh-voice-heading">{copy.askHeading}</h2>
+            <p>{copy.askDescription}</p>
+          </div>
 
-      {/* Sample Quick Questions */}
-      <div className="flex flex-wrap gap-2">
-        {copy.samples.map((q) => (
-          <button
-            key={q}
-            type="button"
-            onClick={() => sendQuery(q)}
-            disabled={busy}
-            className="rounded-full border border-[#DCE6DE] bg-white px-3.5 py-2 text-xs font-semibold text-[#26352B] transition hover:border-[#246B3C] hover:bg-[#EEF5EF]"
-          >
-            {q}
-          </button>
-        ))}
-      </div>
-
-      {/* Chat Messages */}
-      <section className="sm-card space-y-3">
-        <div className="max-h-[380px] space-y-3 overflow-y-auto pr-1">
-          {messages.map((msg) => (
-            <div
-              key={msg.id}
-              className={`flex ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}
+          <div className="vh-mic-control">
+            <button
+              type="button"
+              onClick={toggleVoice}
+              className={`vh-mic-button${listening ? ' is-listening' : ''}`}
+              aria-label={listening ? copy.listening : copy.tapSpeak}
+              aria-pressed={listening}
             >
-              <div
-                className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
-                  msg.sender === 'user'
-                    ? 'bg-[#246B3C] text-white'
-                    : 'border border-[#DCE6DE] bg-[#F8FBF8] text-[#26352B]'
-                }`}
-              >
-                <p className="whitespace-pre-line">{msg.text}</p>
-                {msg.sender === 'assistant' && (
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
-                    {window.speechSynthesis && (
-                      <button
-                        type="button"
-                        onClick={() => speak(msg.id, msg.text)}
-                        className="inline-flex items-center gap-1 rounded-full bg-[#EEF5EF] px-2.5 py-1 text-xs font-semibold text-[#246B3C]"
-                      >
-                        <Icon name={speakingId === msg.id ? 'pause' : 'volume'} size={13} />
-                        <span>{speakingId === msg.id ? copy.stopVoice : copy.listenReply}</span>
-                      </button>
-                    )}
-                    {msg.isMockData && <span className="sm-badge sm-badge-mock">{copy.offlineNote}</span>}
-                  </div>
-                )}
-              </div>
-            </div>
-          ))}
-          {busy && <p className="text-xs font-medium text-[#56695D]">{copy.thinking}</p>}
-        </div>
+              <Icon name="mic" size={36} />
+            </button>
+            <strong>{listening ? copy.listening : copy.tapSpeak}</strong>
+          </div>
 
-        {/* Text Composer */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            sendQuery(input)
-          }}
-          className="flex gap-2 border-t border-[#DCE6DE] pt-3"
-        >
-          <input
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder={copy.placeholder}
-            className="flex-1 rounded-xl border border-[#DCE6DE] bg-[#F8FBF8] px-3.5 py-2.5 text-sm text-[#26352B] outline-none focus:border-[#246B3C]"
-          />
-          <button
-            type="submit"
-            disabled={!input.trim() || busy}
-            className="sm-btn-primary px-4"
+          {error && <p role="alert" className="vh-error">{error}</p>}
+
+          <div className="vh-quick-questions">
+            <h3>{copy.quickQuestions}</h3>
+            {copy.samples.map((question) => (
+              <button
+                key={question}
+                type="button"
+                onClick={() => sendQuery(question)}
+                disabled={busy}
+                className="vh-question-button"
+              >
+                <span>{question}</span>
+                <Icon name="arrow" size={16} />
+              </button>
+            ))}
+          </div>
+
+          <Link to="/scan" className="vh-scan-link">
+            <Icon name="camera" size={16} />
+            <span>{copy.checkLeaf}</span>
+            <Icon name="arrow" size={14} />
+          </Link>
+        </section>
+
+        <section className="vh-chat-card" aria-labelledby="vh-chat-heading">
+          <header className="vh-chat-header">
+            <span className="vh-chat-avatar"><Icon name="sparkles" size={18} /></span>
+            <div>
+              <h2 id="vh-chat-heading">{copy.conversation}</h2>
+              <p>{copy.conversationHint}</p>
+            </div>
+          </header>
+
+          <div className="vh-chat-log" role="log" aria-live="polite">
+            {messages.map((message) => (
+              <div
+                key={message.id}
+                className={`vh-message${message.sender === 'user' ? ' user-message' : ' assistant-message'}`}
+              >
+                <span className="vh-message-avatar">
+                  <Icon name={message.sender === 'user' ? 'user' : 'sparkles'} size={16} />
+                </span>
+                <div className="vh-message-content">
+                  <p>{message.text}</p>
+                  {message.sender === 'assistant' && (
+                    <div className="vh-message-actions">
+                      {window.speechSynthesis && (
+                        <button
+                          type="button"
+                          onClick={() => speak(message.id, message.text)}
+                          className={`vh-listen-button${speakingId === message.id ? ' is-speaking' : ''}`}
+                        >
+                          <Icon name={speakingId === message.id ? 'pause' : 'volume'} size={14} />
+                          <span>{speakingId === message.id ? copy.stopVoice : copy.listenReply}</span>
+                        </button>
+                      )}
+                      {message.isMockData && <span className="vh-offline-note">{copy.offlineNote}</span>}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+            {busy && <p className="vh-thinking" role="status">{copy.thinking}</p>}
+          </div>
+
+          <form
+            onSubmit={(event) => {
+              event.preventDefault()
+              sendQuery(input)
+            }}
+            className="vh-composer"
           >
-            <Icon name="arrow" size={18} />
-            <span className="sr-only sm:not-sr-only">{copy.send}</span>
-          </button>
-        </form>
-      </section>
+            <input
+              type="text"
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              placeholder={copy.placeholder}
+              aria-label={copy.placeholder}
+              className="vh-composer-input"
+            />
+            <button
+              type="submit"
+              disabled={!input.trim() || busy}
+              className="vh-send-button"
+            >
+              <Icon name="arrow" size={18} />
+              <span>{copy.send}</span>
+            </button>
+          </form>
+        </section>
+      </div>
     </div>
   )
 }

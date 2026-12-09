@@ -16,6 +16,13 @@ export function errorMiddleware(err, req, res, next) {
   // Mongoose duplicate key
   if (err.code === 11000) {
     const field = Object.keys(err.keyPattern || {})[0] || 'field'
+    if (field === 'email' || field === 'mobile') {
+      return res.status(409).json({
+        success: false,
+        message: 'An account already uses this contact.',
+        code: 'CONTACT_EXISTS',
+      })
+    }
     return res.status(409).json({
       success: false,
       message: `${field} already exists`,

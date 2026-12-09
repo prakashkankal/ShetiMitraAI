@@ -20,7 +20,18 @@ app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }))
 // CORS – allow frontend origin with credentials
 app.use(
   cors({
-    origin: config.FRONTEND_URL,
+    origin(origin, callback) {
+      const allowedOrigins = new Set([
+        config.FRONTEND_URL,
+        'http://localhost:5173',
+        'http://127.0.0.1:5173',
+      ])
+      if (!origin || allowedOrigins.has(origin)) {
+        callback(null, true)
+        return
+      }
+      callback(new Error('Origin is not allowed by CORS'))
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],

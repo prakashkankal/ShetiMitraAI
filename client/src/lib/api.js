@@ -76,12 +76,20 @@ const api = new ApiClient(BASE_URL)
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
 
-export async function apiRegister(name, email, password, preferredLanguage = 'en') {
-  return api.post('/auth/register', { name, email, password, preferredLanguage })
+export async function apiRegister(payload) {
+  return api.post('/auth/register', payload)
 }
 
-export async function apiLogin(email, password) {
-  return api.post('/auth/login', { email, password })
+export async function apiVerifyRegistration(challengeId, code) {
+  return api.post('/auth/register/verify', { challengeId, code })
+}
+
+export async function apiResendRegistrationCode(challengeId) {
+  return api.post('/auth/register/resend', { challengeId })
+}
+
+export async function apiLogin(identifier, password) {
+  return api.post('/auth/login', { identifier, password })
 }
 
 export async function apiLogout() {
@@ -90,6 +98,22 @@ export async function apiLogout() {
 
 export async function apiGetMe() {
   return api.get('/auth/me')
+}
+
+export async function apiUpdateProfile(profile) {
+  return api.patch('/auth/profile', profile)
+}
+
+export async function apiBeginContactChange(contact) {
+  return api.post('/auth/contact/change', contact)
+}
+
+export async function apiVerifyContactChange(challengeId, code) {
+  return api.post('/auth/contact/verify', { challengeId, code })
+}
+
+export async function apiResendContactChangeCode(challengeId) {
+  return api.post('/auth/contact/resend', { challengeId })
 }
 
 // ── Detections ────────────────────────────────────────────────────────────────

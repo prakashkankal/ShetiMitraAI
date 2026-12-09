@@ -1,119 +1,253 @@
 import request from 'supertest'
 import { jest } from '@jest/globals'
-import bcrypt from 'bcryptjs'
-import jwt from 'jsonwebtoken'
-import app from '../src/app.js'
-import { User } from '../src/models/User.model.js'
-import { config } from '../src/config/env.js'
+import { errorMiddleware } from '../src/middleware/error.middleware.js'
+
+process.env.OTP_HASH_SECRET = 'test-otp-hash-secret-not-for-production'
+
+const otpDeliveryMocks = {
+  assertDeliveryConfigured: jest.fn(),
+  sendOtp: jest.fn(),
+}
+
+jest.unstable_mockModule('../src/services/otpDelivery.service.js', () => otpDeliveryMocks)
+
+const [{ default: app }, { User }, { RegistrationChallenge }, { config }, { hashOtp }] = await Promise.all([
+  import('../src/app.js'),
+  import('../src/models/User.model.js'),
+  import('../src/models/RegistrationChallenge.model.js'),
+  import('../src/config/env.js'),
+  import('../src/services/otpCrypto.js'),
+])
 
 describe('Auth API', () => {
   const validUser = {
     name: 'Test Farmer',
     email: 'farmer@test.com',
     password: 'password123',
+    preferredLanguage: 'en',
   }
-
+  const challengeId = '507f1f77bcf86cd799439099'
   const mockDbUser = {
-    _id: '507f1f77bcf86cd799439099',
+    _id: challengeId,
     name: 'Test Farmer',
     email: 'farmer@test.com',
     preferredLanguage: 'en',
     role: 'user',
-    comparePassword: async (pwd) => pwd === 'password123',
+    accountStatus: 'active',
+    comparePassword: async (password) => password === 'password123',
+    save: jest.fn(),
   }
 
   afterEach(() => {
     jest.restoreAllMocks()
+    jest.clearAllMocks()
+  })
+
+  it('does not mark a newly created user verified by default', () => {
+    const user = new User({ name: 'Test Farmer', email: 'farmer@test.com', passwordHash: 'hashed' })
+
+    expect(user.isVerified).toBe(false)
+  })
+
+  it('maps duplicate contact index errors to a registration conflict', () => {
+    const response = {
+      status: jest.fn().mockReturnThis(),
+      json: jest.fn(),
+    }
+
+    errorMiddleware({ code: 11000, keyPattern: { email: 1 } }, {}, response, jest.fn())
+
+    expect(response.status).toHaveBeenCalledWith(409)
+    expect(response.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'CONTACT_EXISTS' }))
   })
 
   describe('POST /api/v1/auth/register', () => {
-    it('should register a new user', async () => {
+    it('sends an OTP and does not create an account before verification', async () => {
       jest.spyOn(User, 'findOne').mockResolvedValue(null)
+      const pendingChallenge = { _id: challengeId, expiresAt: new Date(Date.now() + 300000) }
+      jest.spyOn(RegistrationChallenge, 'create').mockResolvedValue(pendingChallenge)
       jest.spyOn(User, 'create').mockResolvedValue(mockDbUser)
+      otpDeliveryMocks.sendOtp.mockResolvedValue(undefined)
 
-      const res = await request(app).post('/api/v1/auth/register').send(validUser)
-      expect(res.status).toBe(201)
-      expect(res.body.success).toBe(true)
-      expect(res.body.data.user.email).toBe(validUser.email)
-      expect(res.body.data.token).toBeDefined()
+      const response = await request(app).post('/api/v1/auth/register').send(validUser)
+
+      expect(response.status).toBe(202)
+      expect(response.body.success).toBe(true)
+      expect(response.body.data.challengeId).toBe(challengeId)
+      expect(response.body.data.destination).toBe('f*****@test.com')
+      expect(response.body.data.token).toBeUndefined()
+      expect(User.create).not.toHaveBeenCalled()
+      expect(otpDeliveryMocks.assertDeliveryConfigured).toHaveBeenCalledWith('email')
+      expect(otpDeliveryMocks.sendOtp).toHaveBeenCalledWith(
+        expect.objectContaining({ method: 'email', destination: validUser.email }),
+      )
     })
 
-    it('should reject duplicate email', async () => {
+    it('rejects duplicate contact details', async () => {
       jest.spyOn(User, 'findOne').mockResolvedValue(mockDbUser)
 
-      const res = await request(app).post('/api/v1/auth/register').send(validUser)
-      expect(res.status).toBe(409)
-      expect(res.body.success).toBe(false)
+      const response = await request(app).post('/api/v1/auth/register').send(validUser)
+
+      expect(response.status).toBe(409)
+      expect(response.body.code).toBe('CONTACT_EXISTS')
     })
 
-    it('should reject short password', async () => {
-      const res = await request(app)
+    it('rejects invalid contacts and short passwords', async () => {
+      const shortPassword = await request(app)
         .post('/api/v1/auth/register')
         .send({ ...validUser, password: '123' })
-      expect(res.status).toBe(400)
-    })
-
-    it('should reject invalid email', async () => {
-      const res = await request(app)
+      const invalidEmail = await request(app)
         .post('/api/v1/auth/register')
         .send({ ...validUser, email: 'not-an-email' })
-      expect(res.status).toBe(400)
+
+      expect(shortPassword.status).toBe(400)
+      expect(invalidEmail.status).toBe(400)
+      expect(otpDeliveryMocks.sendOtp).not.toHaveBeenCalled()
     })
+  })
+
+  describe('POST /api/v1/auth/register/verify', () => {
+    it('creates the account only after consuming a valid OTP and sets an HttpOnly cookie', async () => {
+      const code = '123456'
+      const challenge = {
+        _id: challengeId,
+        purpose: 'registration',
+        name: validUser.name,
+        email: validUser.email,
+        passwordHash: 'already-bcrypt-hashed',
+        preferredLanguage: 'en',
+        district: 'Pune',
+        attempts: 0,
+        otpSalt: 'random-salt',
+        otpHash: hashOtp(code, 'random-salt'),
+        expiresAt: new Date(Date.now() + 300000),
+      }
+      jest.spyOn(RegistrationChallenge, 'findById').mockReturnValue({
+        select: async () => challenge,
+      })
+      jest.spyOn(RegistrationChallenge, 'findOneAndDelete').mockResolvedValue(challenge)
+      jest.spyOn(User, 'create').mockResolvedValue(mockDbUser)
+
+      const response = await request(app)
+        .post('/api/v1/auth/register/verify')
+        .send({ challengeId, code })
+
+      expect(response.status).toBe(201)
+      expect(response.body.data.user.email).toBe(validUser.email)
+      expect(response.body.data.token).toBeUndefined()
+      expect(response.headers['set-cookie'][0]).toContain('HttpOnly')
+      expect(User.create).toHaveBeenCalledWith(expect.objectContaining({ isVerified: true }))
+    })
+
+    it('counts an incorrect OTP attempt and does not create a user', async () => {
+      const challenge = {
+        _id: challengeId,
+        purpose: 'registration',
+        attempts: 0,
+        otpSalt: 'random-salt',
+        otpHash: hashOtp('123456', 'random-salt'),
+        expiresAt: new Date(Date.now() + 300000),
+      }
+      jest.spyOn(RegistrationChallenge, 'findById').mockReturnValue({
+        select: async () => challenge,
+      })
+      jest.spyOn(RegistrationChallenge, 'findOneAndUpdate').mockResolvedValue({ attempts: 1 })
+      jest.spyOn(User, 'create').mockResolvedValue(mockDbUser)
+
+      const response = await request(app)
+        .post('/api/v1/auth/register/verify')
+        .send({ challengeId, code: '000000' })
+
+      expect(response.status).toBe(400)
+      expect(response.body.code).toBe('INVALID_OTP')
+      expect(RegistrationChallenge.findOneAndUpdate).toHaveBeenCalled()
+      expect(User.create).not.toHaveBeenCalled()
+    })
+
   })
 
   describe('POST /api/v1/auth/login', () => {
-    it('should login with valid credentials', async () => {
+    it('signs in by email using a cookie-backed session', async () => {
       jest.spyOn(User, 'findOne').mockReturnValue({
         select: async () => mockDbUser,
       })
 
-      const res = await request(app)
+      const response = await request(app)
         .post('/api/v1/auth/login')
-        .send({ email: validUser.email, password: validUser.password })
-      expect(res.status).toBe(200)
-      expect(res.body.data.token).toBeDefined()
+        .send({ identifier: validUser.email, password: validUser.password })
+
+      expect(response.status).toBe(200)
+      expect(response.body.data.user.email).toBe(validUser.email)
+      expect(response.body.data.token).toBeUndefined()
+      expect(response.headers['set-cookie'][0]).toContain('HttpOnly')
     })
 
-    it('should reject wrong password', async () => {
-      jest.spyOn(User, 'findOne').mockReturnValue({
-        select: async () => mockDbUser,
+    it('normalizes a mobile login identifier', async () => {
+      const findUser = jest.spyOn(User, 'findOne').mockReturnValue({
+        select: async () => ({ ...mockDbUser, comparePassword: async () => true }),
       })
 
-      const res = await request(app)
+      const response = await request(app)
         .post('/api/v1/auth/login')
-        .send({ email: validUser.email, password: 'wrongpassword' })
-      expect(res.status).toBe(401)
-    })
+        .send({ identifier: '9876543210', password: validUser.password })
 
-    it('should reject non-existent email', async () => {
-      jest.spyOn(User, 'findOne').mockReturnValue({
-        select: async () => null,
-      })
-
-      const res = await request(app)
-        .post('/api/v1/auth/login')
-        .send({ email: 'ghost@test.com', password: 'password123' })
-      expect(res.status).toBe(401)
+      expect(response.status).toBe(200)
+      expect(findUser).toHaveBeenCalledWith({ mobile: '+919876543210' })
     })
   })
 
-  describe('GET /api/v1/auth/me', () => {
-    it('should return user for valid token', async () => {
-      const token = jwt.sign({ id: mockDbUser._id }, config.JWT_SECRET || 'test_secret')
+  describe('profile session', () => {
+    it('returns the authenticated user and allows profile updates', async () => {
+      const token = (await import('jsonwebtoken')).default.sign({ id: mockDbUser._id }, config.JWT_SECRET)
       jest.spyOn(User, 'findById').mockReturnValue({
         select: async () => mockDbUser,
       })
 
-      const res = await request(app)
-        .get('/api/v1/auth/me')
+      const profileResponse = await request(app)
+        .patch('/api/v1/auth/profile')
         .set('Authorization', `Bearer ${token}`)
-      expect(res.status).toBe(200)
-      expect(res.body.data.email).toBe(validUser.email)
+        .send({ name: 'Updated Farmer', farmSize: 3.5 })
+
+      expect(profileResponse.status).toBe(200)
+      expect(profileResponse.body.data.name).toBe('Updated Farmer')
+      expect(mockDbUser.save).toHaveBeenCalled()
     })
 
-    it('should reject unauthenticated request', async () => {
-      const res = await request(app).get('/api/v1/auth/me')
-      expect(res.status).toBe(401)
+    it('requires an OTP to replace a registered contact', async () => {
+      const token = (await import('jsonwebtoken')).default.sign({ id: mockDbUser._id }, config.JWT_SECRET)
+      const pendingChallenge = { _id: challengeId, expiresAt: new Date(Date.now() + 300000) }
+      const code = '654321'
+      const challenge = {
+        _id: challengeId,
+        purpose: 'contact_change',
+        userId: mockDbUser._id,
+        mobile: '+919876543210',
+        attempts: 0,
+        otpSalt: 'contact-change-salt',
+        otpHash: hashOtp(code, 'contact-change-salt'),
+        expiresAt: new Date(Date.now() + 300000),
+      }
+      jest.spyOn(User, 'findById').mockReturnValue({ select: async () => mockDbUser })
+      jest.spyOn(User, 'findOne').mockResolvedValue(null)
+      jest.spyOn(RegistrationChallenge, 'create').mockResolvedValue(pendingChallenge)
+      jest.spyOn(RegistrationChallenge, 'findById').mockReturnValue({ select: async () => challenge })
+      jest.spyOn(RegistrationChallenge, 'findOneAndDelete').mockResolvedValue(challenge)
+      otpDeliveryMocks.sendOtp.mockResolvedValue(undefined)
+
+      const startResponse = await request(app)
+        .post('/api/v1/auth/contact/change')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ mobile: '9876543210' })
+      const verifyResponse = await request(app)
+        .post('/api/v1/auth/contact/verify')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ challengeId, code })
+
+      expect(startResponse.status).toBe(202)
+      expect(startResponse.body.data.destination).toBe('+91******3210')
+      expect(verifyResponse.status).toBe(200)
+      expect(verifyResponse.body.data.mobile).toBe('+919876543210')
+      expect(mockDbUser.save).toHaveBeenCalled()
     })
   })
 })

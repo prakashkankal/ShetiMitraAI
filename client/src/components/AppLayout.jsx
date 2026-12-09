@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link, NavLink, Outlet } from 'react-router-dom'
 import { Icon } from './Icons.jsx'
 import { useLanguage } from '../i18n.jsx'
@@ -13,8 +14,8 @@ const NAV_COPY = {
     voice: 'Voice Help',
     guide: 'Crop Guide',
     profile: 'Profile',
-    helplineLabel: 'Kisan Helpline',
-    helplineNumber: '1800-180-1551',
+    menu: 'Open navigation menu',
+    close: 'Close navigation menu',
   },
   mr: {
     brand: 'शेतीमित्र AI',
@@ -26,8 +27,8 @@ const NAV_COPY = {
     voice: 'आवाज मदत',
     guide: 'पीक माहिती',
     profile: 'प्रोफाइल',
-    helplineLabel: 'किसान हेल्पलाइन',
-    helplineNumber: '1800-180-1551',
+    menu: 'नेव्हिगेशन मेनू उघडा',
+    close: 'नेव्हिगेशन मेनू बंद करा',
   },
   hi: {
     brand: 'खेतीमित्र AI',
@@ -39,22 +40,23 @@ const NAV_COPY = {
     voice: 'आवाज मदद',
     guide: 'फसल सलाह',
     profile: 'प्रोफाइल',
-    helplineLabel: 'किसान हेल्पलाइन',
-    helplineNumber: '1800-180-1551',
+    menu: 'नेविगेशन मेनू खोलें',
+    close: 'नेविगेशन मेनू बंद करें',
   },
 }
 
 export default function AppLayout() {
   const { language, setLanguage } = useLanguage()
   const copy = NAV_COPY[language] || NAV_COPY.en
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
   const sidebarItems = [
     { to: '/', label: copy.home, icon: 'home', end: true },
     { to: '/scan', label: copy.detect, icon: 'camera' },
-    { to: '/weather', label: copy.weather, icon: 'weather' },
-    { to: '/history', label: copy.history, icon: 'history' },
     { to: '/assistant', label: copy.voice, icon: 'mic' },
+    { to: '/weather', label: copy.weather, icon: 'weather' },
     { to: '/guidance', label: copy.guide, icon: 'book' },
+    { to: '/history', label: copy.history, icon: 'history' },
     { to: '/settings', label: copy.profile, icon: 'user' },
   ]
 
@@ -69,7 +71,7 @@ export default function AppLayout() {
   return (
     <div className="unified-app">
       {/* Compact Desktop & Tablet Sidebar */}
-      <aside className="unified-sidebar" aria-label="Main navigation">
+      <aside id="main-sidebar" className={`unified-sidebar${mobileMenuOpen ? ' is-open' : ''}`} aria-label="Main navigation">
         <Link to="/" className="sidebar-brand">
           <span className="sidebar-brand-icon">
             <Icon name="leaf" size={20} />
@@ -86,6 +88,7 @@ export default function AppLayout() {
               key={item.to}
               to={item.to}
               end={item.end}
+              onClick={() => setMobileMenuOpen(false)}
               className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
             >
               <Icon name={item.icon} size={19} />
@@ -94,32 +97,21 @@ export default function AppLayout() {
           ))}
         </nav>
 
-        <div className="sidebar-footer">
-          <div className="sidebar-lang-picker">
-            <Icon name="globe" size={16} />
-            <select
-              aria-label="Language"
-              value={language}
-              onChange={(e) => setLanguage(e.target.value)}
-              className="lang-select"
-            >
-              <option value="mr">मराठी</option>
-              <option value="hi">हिन्दी</option>
-              <option value="en">English</option>
-            </select>
-          </div>
-
-          <a href="tel:18001801551" className="sidebar-helpline">
-            <span className="helpline-icon">
-              <Icon name="phone" size={15} />
-            </span>
-            <div>
-              <span className="helpline-label">{copy.helplineLabel}</span>
-              <span className="helpline-num">{copy.helplineNumber}</span>
-            </div>
-          </a>
-        </div>
+        <img
+          className="sidebar-farmer-illustration"
+          src="/assets/sidebar-farmer-quote.png"
+          alt="Farmer in a field with the quote: Better information today, healthier crops tomorrow."
+        />
       </aside>
+
+      {mobileMenuOpen && (
+        <button
+          type="button"
+          className="unified-sidebar-backdrop"
+          aria-label={copy.close}
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
 
       {/* Main Content */}
       <div className="unified-main-wrapper">
@@ -133,6 +125,17 @@ export default function AppLayout() {
               <strong>{copy.brand}</strong>
             </div>
           </Link>
+
+          <button
+            type="button"
+            className="mobile-menu-toggle"
+            aria-label={mobileMenuOpen ? copy.close : copy.menu}
+            aria-controls="main-sidebar"
+            aria-expanded={mobileMenuOpen}
+            onClick={() => setMobileMenuOpen((open) => !open)}
+          >
+            <Icon name={mobileMenuOpen ? 'x' : 'menu'} size={19} />
+          </button>
 
           <div className="mobile-header-actions">
             <Link
