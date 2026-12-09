@@ -16,6 +16,14 @@ export const authLimiter = rateLimit({
   message: { success: false, message: 'Too many auth attempts. Please wait 15 minutes.', code: 'AUTH_RATE_LIMITED' },
 })
 
+export const otpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 8,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many verification attempts. Please wait before trying again.', code: 'OTP_RATE_LIMITED' },
+})
+
 export const detectionLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 20,

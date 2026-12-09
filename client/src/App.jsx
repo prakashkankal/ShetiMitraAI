@@ -4,14 +4,15 @@ import AppLayout from './components/AppLayout.jsx'
 import { translations } from './translations.js'
 import { TranslationContext } from './i18n.jsx'
 import { AuthProvider } from './context/AuthContext.jsx'
-import Dashboard from './pages/Dashboard.jsx'
-import ScanPage from './pages/ScanPage.jsx'
+import Dashboard from './pages/dashboard.jsx'
+import ScanPage from './pages/scan.jsx'
 import ResultPage from './pages/ResultPage.jsx'
 import TapToSpeak from './pages/TapToSpeak.jsx'
 import HistoryPage from './pages/HistoryPage.jsx'
 import SettingsPage from './pages/SettingsPage.jsx'
 import WeatherPage from './pages/WeatherPage.jsx'
 import GuidancePage from './pages/GuidancePage.jsx'
+import AuthPage from './pages/AuthPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 
 export default function App() {
@@ -45,9 +46,10 @@ export default function App() {
     <AuthProvider>
       <TranslationContext.Provider value={{ language, setLanguage: changeLanguage, t }}>
         <Routes>
+          <Route index element={<Dashboard />} />
+          <Route path="auth" element={<AuthPage />} />
+          <Route path="scan" element={<ScanPage />} />
           <Route element={<AppLayout language={language} setLanguage={changeLanguage} />}>
-            <Route index element={<Dashboard />} />
-            <Route path="scan" element={<ScanPage />} />
             <Route path="result" element={<ResultPage />} />
             <Route path="result/:id" element={<ResultPage />} />
             <Route path="assistant" element={<TapToSpeak />} />

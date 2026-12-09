@@ -1,119 +1,377 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Icon } from '../components/Icons.jsx'
-import StatusPanel from '../components/StatusPanel.jsx'
 import { useLanguage } from '../i18n.jsx'
 import { saveLocalFarmProfile, getLocalFarmProfile } from '../services/authService.js'
-import {
-  DEV_MOCK_WEATHER,
-  buildDevMockRainForecast,
-  buildTomatoAdvisory,
-  fetchWeatherReport,
-} from '../services/weatherService.js'
+import { fetchWeatherReport } from '../services/weatherService.js'
+import './WeatherPage.css'
 
 const COPY = {
   en: {
-    title: 'Weather & Tomato Advisory',
-    subtitle: 'Check temperature, humidity, rain outlook, and care tips for tomato crops.',
+    title: 'Weather Dashboard',
+    subtitle: 'Current conditions and practical guidance for your farm.',
     locationLabel: 'Location',
+    locationRequired: 'Enter a village or city name.',
     changeLocation: 'Change',
     saveLocation: 'Update',
-    loadingTitle: 'Checking weather...',
+    refreshWeather: 'Refresh weather',
+    refreshing: 'Refreshing weather…',
+    loadingTitle: 'Checking weather…',
     unavailableTitle: 'Live weather is unavailable',
-    unavailableDesc:
-      'The weather service is not configured or could not be reached right now.',
+    unavailableDesc: 'The weather service is not configured or could not be reached right now.',
+    liveUnavailableLabel: 'Live conditions unavailable',
+    liveUnavailableMessage: 'Weather details will appear here when the live service responds.',
     retry: 'Try Again',
-    previewSample: 'Show Sample Weather Preview',
-    mockWeatherBadge: 'Sample Development Data (Weather API unavailable)',
-    currentHeading: 'Current Weather',
+    currentHeading: 'Current conditions',
+    feelsLike: 'Feels like',
+    updated: 'Updated',
     temperature: 'Temperature',
     humidity: 'Humidity',
-    rainfall: 'Rainfall',
-    feelsLike: 'Feels Like',
-    wind: 'Wind Speed',
-    rainForecastTitle: 'Rain Forecast (Next 5 Days)',
-    forecastMockNote: 'Sample forecast preview — live API provides current conditions only',
-    rainChance: 'Rain',
-    advisoryTitle: 'Tomato Crop Advisory',
-    riskLabel: (level) => `${level} Blight Risk`,
-    checkLeafBtn: 'Check Tomato Leaf',
+    rainfall: 'Rainfall (last hour)',
+    wind: 'Wind',
+    notAvailable: 'Not available',
+    forecastTitle: '5-Day Forecast',
+    forecastSubtitle: 'Daily highs, lows and reported rainfall from the live 3-hour forecast.',
+    forecastUnavailable: 'Forecast data is currently unavailable for this location.',
+    forecastIncomplete: (count) => `Only ${count} forecast day${count === 1 ? '' : 's'} available.`,
+    high: 'High',
+    low: 'Low',
+    rainfallForecast: 'Reported rain',
+    adviceTitle: 'Weather Advice for Farmers',
+    adviceSubtitle: 'Practical reminders based on conditions reported right now.',
+    adviceUnavailableSubtitle: 'General reminders only; live weather data is currently unavailable.',
+    bestTimeUnavailableSubtitle: 'Activity guidance will update when current weather data is available.',
+    irrigation: 'Irrigation',
+    fertilizer: 'Fertilizer application',
+    spraying: 'Pesticide spraying',
+    inspection: 'Crop inspection',
+    irrigationRain: 'Rainfall is currently reported. Check soil moisture before adding irrigation.',
+    irrigationHeat: 'Use soil moisture as a guide and irrigate during cooler hours if needed.',
+    irrigationNormal: 'Check soil moisture and irrigate at the roots as needed.',
+    irrigationUnknown: 'Check soil moisture before irrigating; current rainfall data is unavailable.',
+    fertilizerRain: 'Avoid applying fertilizer during reported rainfall to reduce runoff.',
+    fertilizerHeat: 'Apply only when crop conditions are suitable; follow crop-stage and product guidance.',
+    fertilizerNormal: 'Follow crop-stage recommendations and the product label.',
+    fertilizerUnknown: 'Check local field conditions and the product label before applying.',
+    sprayingRain: 'Avoid spraying during reported rainfall. Wait for suitable dry conditions.',
+    sprayingDry: 'No rainfall is reported at this moment. Check wind, leaf dryness, and product directions.',
+    sprayingUnknown: 'Rainfall is not currently reported. Check local conditions before spraying.',
+    inspectionDamp: 'Inspect leaves for spots after the reported humidity or rainfall.',
+    inspectionNormal: 'Inspect leaves regularly for early signs of pests and disease.',
+    irrigationUnavailable: 'Check soil moisture before irrigating; live rainfall data is unavailable.',
+    fertilizerUnavailable: 'Follow crop-stage guidance and product instructions before applying.',
+    sprayingUnavailable: 'Check local weather, wind, and product directions before spraying.',
+    inspectionUnavailable: 'Inspect crops regularly for visible changes.',
+    bestTimeTitle: 'Best Time for Farming Activities',
+    bestTimeSubtitle: 'Guidance reflects current conditions only, not a time-of-day forecast.',
+    suitable: 'Suitable',
+    caution: 'Caution',
+    avoid: 'Avoid',
   },
   mr: {
-    title: 'हवामान व टोमॅटो सल्ला',
-    subtitle: 'तापमान, आर्द्रता, पावसाचा अंदाज आणि टोमॅटो पिकाची काळजी पहा.',
+    title: 'हवामान डॅशबोर्ड',
+    subtitle: 'सध्याची परिस्थिती आणि शेतीसाठी उपयुक्त मार्गदर्शन.',
     locationLabel: 'ठिकाण',
+    locationRequired: 'गाव किंवा शहराचे नाव भरा.',
     changeLocation: 'बदला',
     saveLocation: 'अपडेट करा',
-    loadingTitle: 'हवामान तपासत आहे...',
+    refreshWeather: 'हवामान रिफ्रेश करा',
+    refreshing: 'हवामान रिफ्रेश होत आहे…',
+    loadingTitle: 'हवामान तपासत आहे…',
     unavailableTitle: 'थेट हवामान माहिती उपलब्ध नाही',
-    unavailableDesc: 'सध्या हवामान सेवा सर्व्हरशी जोडलेली नाही किंवा उपलब्ध नाही.',
+    unavailableDesc: 'सध्या हवामान सेवा कॉन्फिगर केलेली नाही किंवा सर्व्हरशी जोडता येत नाही.',
+    liveUnavailableLabel: 'थेट हवामान उपलब्ध नाही',
+    liveUnavailableMessage: 'थेट हवामान सेवा सुरू झाल्यावर माहिती येथे दिसेल.',
     retry: 'पुन्हा प्रयत्न करा',
-    previewSample: 'नमुना हवामान पहा (डेमो)',
-    mockWeatherBadge: 'नमुना डेमो डेटा (थेट हवामान सेवा उपलब्ध नाही)',
-    currentHeading: 'सध्याचे हवामान',
+    currentHeading: 'सध्याची परिस्थिती',
+    feelsLike: 'जाणवणारे तापमान',
+    updated: 'अपडेट',
     temperature: 'तापमान',
     humidity: 'आर्द्रता',
-    rainfall: 'पाऊस',
-    feelsLike: 'जाणवणारे तापमान',
-    wind: 'वाऱ्याचा वेग',
-    rainForecastTitle: 'पावसाचा अंदाज (पुढील ५ दिवस)',
-    forecastMockNote: 'नमुना अंदाज — थेट API केवळ सध्याचे हवामान देते',
-    rainChance: 'पाऊस',
-    advisoryTitle: 'टोमॅटो पीक सल्ला',
-    riskLabel: (level) => `करपा धोका: ${level}`,
-    checkLeafBtn: 'टोमॅटोचे पान तपासा',
+    rainfall: 'पाऊस (मागील तास)',
+    wind: 'वारा',
+    notAvailable: 'उपलब्ध नाही',
+    forecastTitle: '५ दिवसांचा अंदाज',
+    forecastSubtitle: 'थेट ३ तासांच्या अंदाजावरून दिवसाचे कमाल-किमान तापमान आणि नोंदवलेला पाऊस.',
+    forecastUnavailable: 'या ठिकाणासाठी अंदाजाची माहिती सध्या उपलब्ध नाही.',
+    forecastIncomplete: (count) => `फक्त ${count} दिवसांचा अंदाज उपलब्ध आहे.`,
+    high: 'कमाल',
+    low: 'किमान',
+    rainfallForecast: 'नोंदवलेला पाऊस',
+    adviceTitle: 'शेतकऱ्यांसाठी हवामान सल्ला',
+    adviceSubtitle: 'आत्ताच्या नोंदवलेल्या परिस्थितीवर आधारित उपयुक्त सूचना.',
+    adviceUnavailableSubtitle: 'फक्त सर्वसाधारण सूचना; सध्या थेट हवामान माहिती उपलब्ध नाही.',
+    bestTimeUnavailableSubtitle: 'सध्याची हवामान माहिती मिळाल्यावर कामांसाठीचे मार्गदर्शन अपडेट होईल.',
+    irrigation: 'सिंचन',
+    fertilizer: 'खताचा वापर',
+    spraying: 'कीटकनाशक फवारणी',
+    inspection: 'पीक निरीक्षण',
+    irrigationRain: 'सध्या पावसाची नोंद आहे. सिंचनापूर्वी जमिनीतील ओलावा तपासा.',
+    irrigationHeat: 'गरज असल्यास जमिनीतील ओलावा पाहून थंड वेळेत सिंचन करा.',
+    irrigationNormal: 'जमिनीतील ओलावा तपासा आणि गरजेनुसार मुळांशी सिंचन करा.',
+    irrigationUnknown: 'सिंचनापूर्वी जमिनीतील ओलावा तपासा; पावसाची सध्याची माहिती उपलब्ध नाही.',
+    fertilizerRain: 'पावसाची नोंद असताना खत देणे टाळा, त्यामुळे खत वाहून जाण्याचा धोका कमी होतो.',
+    fertilizerHeat: 'पीक परिस्थिती योग्य असताना खत वापरा; पिकाची अवस्था आणि उत्पादनाच्या सूचनांचे पालन करा.',
+    fertilizerNormal: 'पिकाच्या अवस्थेनुसार शिफारस आणि उत्पादनाच्या लेबलचे पालन करा.',
+    fertilizerUnknown: 'खत देण्यापूर्वी स्थानिक शेत परिस्थिती आणि उत्पादनाचे लेबल तपासा.',
+    sprayingRain: 'पावसाची नोंद असताना फवारणी टाळा. योग्य कोरड्या परिस्थितीची वाट पहा.',
+    sprayingDry: 'सध्या पावसाची नोंद नाही. वारा, पानांचा कोरडेपणा आणि उत्पादनाच्या सूचना तपासा.',
+    sprayingUnknown: 'सध्या पावसाची नोंद नाही. फवारणीपूर्वी स्थानिक परिस्थिती तपासा.',
+    inspectionDamp: 'नोंदवलेल्या आर्द्रता किंवा पावसानंतर पानांवरील डाग तपासा.',
+    inspectionNormal: 'कीड आणि रोगाची सुरुवातीची लक्षणे दिसतात का हे नियमित तपासा.',
+    irrigationUnavailable: 'सिंचनापूर्वी जमिनीतील ओलावा तपासा; थेट पावसाची माहिती उपलब्ध नाही.',
+    fertilizerUnavailable: 'खत देण्यापूर्वी पिकाच्या अवस्थेनुसार मार्गदर्शन आणि उत्पादनाच्या सूचनांचे पालन करा.',
+    sprayingUnavailable: 'फवारणीपूर्वी स्थानिक हवामान, वारा आणि उत्पादनाच्या सूचना तपासा.',
+    inspectionUnavailable: 'पिकांमध्ये दिसणारे बदल नियमितपणे तपासा.',
+    bestTimeTitle: 'शेतीच्या कामांसाठी योग्य वेळ',
+    bestTimeSubtitle: 'हे मार्गदर्शन फक्त सध्याच्या परिस्थितीवर आधारित आहे; वेळेनुसार अंदाज नाही.',
+    suitable: 'योग्य',
+    caution: 'काळजी घ्या',
+    avoid: 'टाळा',
   },
   hi: {
-    title: 'मौसम व टमाटर सलाह',
-    subtitle: 'तापमान, नमी, बारिश का अनुमान और टमाटर की फसल के लिए सलाह देखें।',
+    title: 'मौसम डैशबोर्ड',
+    subtitle: 'वर्तमान मौसम और खेती के लिए उपयोगी मार्गदर्शन।',
     locationLabel: 'स्थान',
+    locationRequired: 'गांव या शहर का नाम दर्ज करें।',
     changeLocation: 'बदलें',
     saveLocation: 'अपडेट करें',
-    loadingTitle: 'मौसम जानकारी लोड हो रही है...',
+    refreshWeather: 'मौसम रीफ़्रेश करें',
+    refreshing: 'मौसम रीफ़्रेश हो रहा है…',
+    loadingTitle: 'मौसम की जानकारी देखी जा रही है…',
     unavailableTitle: 'लाइव मौसम उपलब्ध नहीं है',
     unavailableDesc: 'मौसम सेवा अभी कॉन्फ़िगर नहीं है या सर्वर से जुड़ नहीं पा रही है।',
+    liveUnavailableLabel: 'लाइव मौसम उपलब्ध नहीं',
+    liveUnavailableMessage: 'लाइव मौसम सेवा उपलब्ध होने पर जानकारी यहां दिखाई देगी।',
     retry: 'फिर कोशिश करें',
-    previewSample: 'नमूना मौसम देखें (डेमो)',
-    mockWeatherBadge: 'नमूना डेमो डेटा (लाइव मौसम सेवा उपलब्ध नहीं)',
-    currentHeading: 'वर्तमान मौसम',
+    currentHeading: 'वर्तमान स्थिति',
+    feelsLike: 'महसूस तापमान',
+    updated: 'अपडेट',
     temperature: 'तापमान',
     humidity: 'नमी',
-    rainfall: 'बारिश',
-    feelsLike: 'महसूस तापमान',
-    wind: 'हवा की गति',
-    rainForecastTitle: 'बारिश का अनुमान (अगले 5 दिन)',
-    forecastMockNote: 'नमूना पूर्वानुमान — लाइव API केवल वर्तमान मौसम देता है',
-    rainChance: 'बारिश',
-    advisoryTitle: 'टमाटर फसल सलाह',
-    riskLabel: (level) => `झुलसा खतरा: ${level}`,
-    checkLeafBtn: 'टमाटर की पत्ती जांचें',
+    rainfall: 'बारिश (पिछला घंटा)',
+    wind: 'हवा',
+    notAvailable: 'उपलब्ध नहीं',
+    forecastTitle: '5-दिन का पूर्वानुमान',
+    forecastSubtitle: 'लाइव 3-घंटे के पूर्वानुमान से दैनिक अधिकतम-कम तापमान और दर्ज बारिश।',
+    forecastUnavailable: 'इस स्थान के लिए पूर्वानुमान अभी उपलब्ध नहीं है।',
+    forecastIncomplete: (count) => `केवल ${count} पूर्वानुमान दिन उपलब्ध हैं।`,
+    high: 'अधिकतम',
+    low: 'न्यूनतम',
+    rainfallForecast: 'दर्ज बारिश',
+    adviceTitle: 'किसानों के लिए मौसम सलाह',
+    adviceSubtitle: 'अभी दर्ज मौसम की स्थिति पर आधारित उपयोगी सुझाव।',
+    adviceUnavailableSubtitle: 'अभी केवल सामान्य सुझाव; लाइव मौसम जानकारी उपलब्ध नहीं है।',
+    bestTimeUnavailableSubtitle: 'वर्तमान मौसम जानकारी मिलने पर गतिविधि संबंधी सलाह अपडेट होगी।',
+    irrigation: 'सिंचाई',
+    fertilizer: 'उर्वरक का प्रयोग',
+    spraying: 'कीटनाशक छिड़काव',
+    inspection: 'फसल निरीक्षण',
+    irrigationRain: 'अभी बारिश दर्ज है। सिंचाई करने से पहले मिट्टी की नमी जांचें।',
+    irrigationHeat: 'जरूरत होने पर मिट्टी की नमी देखकर ठंडे समय में सिंचाई करें।',
+    irrigationNormal: 'मिट्टी की नमी जांचें और जरूरत के अनुसार जड़ों में सिंचाई करें।',
+    irrigationUnknown: 'सिंचाई से पहले मिट्टी की नमी जांचें; वर्तमान बारिश की जानकारी उपलब्ध नहीं है।',
+    fertilizerRain: 'बारिश दर्ज होने पर बहाव कम करने के लिए उर्वरक डालने से बचें।',
+    fertilizerHeat: 'फसल की स्थिति अनुकूल होने पर ही प्रयोग करें; फसल अवस्था और उत्पाद निर्देशों का पालन करें।',
+    fertilizerNormal: 'फसल की अवस्था के अनुसार सलाह और उत्पाद लेबल का पालन करें।',
+    fertilizerUnknown: 'उर्वरक डालने से पहले स्थानीय खेत की स्थिति और उत्पाद लेबल जांचें।',
+    sprayingRain: 'बारिश दर्ज होने पर छिड़काव न करें। उपयुक्त सूखी स्थिति की प्रतीक्षा करें।',
+    sprayingDry: 'अभी बारिश दर्ज नहीं है। छिड़काव से पहले हवा, पत्तियों का सूखापन और उत्पाद निर्देश जांचें।',
+    sprayingUnknown: 'अभी बारिश की जानकारी दर्ज नहीं है। छिड़काव से पहले स्थानीय स्थिति जांचें।',
+    inspectionDamp: 'दर्ज नमी या बारिश के बाद पत्तियों पर धब्बों की जांच करें।',
+    inspectionNormal: 'कीट और रोग के शुरुआती लक्षणों के लिए पत्तियों की नियमित जांच करें।',
+    irrigationUnavailable: 'सिंचाई से पहले मिट्टी की नमी जांचें; लाइव बारिश की जानकारी उपलब्ध नहीं है।',
+    fertilizerUnavailable: 'उर्वरक डालने से पहले फसल अवस्था संबंधी सलाह और उत्पाद निर्देशों का पालन करें।',
+    sprayingUnavailable: 'छिड़काव से पहले स्थानीय मौसम, हवा और उत्पाद निर्देश जांचें।',
+    inspectionUnavailable: 'फसल में दिखाई देने वाले बदलावों की नियमित जांच करें।',
+    bestTimeTitle: 'खेती के कामों का सही समय',
+    bestTimeSubtitle: 'यह मार्गदर्शन केवल वर्तमान स्थिति पर आधारित है, समय-विशेष का पूर्वानुमान नहीं।',
+    suitable: 'उपयुक्त',
+    caution: 'सावधानी',
+    avoid: 'बचें',
   },
+}
+
+const LOCALES = { en: 'en-IN', mr: 'mr-IN', hi: 'hi-IN' }
+
+function toNumber(value) {
+  if ((typeof value !== 'number' && typeof value !== 'string') || value === '') return null
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+function getConditionType(condition = '') {
+  const value = String(condition).toLowerCase()
+  if (/thunder|storm|squall/.test(value)) return 'stormy'
+  if (/rain|drizzle|shower/.test(value)) return 'rainy'
+  if (/fog|mist|haze|smoke/.test(value)) return 'foggy'
+  if (/cloud|overcast/.test(value)) return 'cloudy'
+  if (/clear|sun/.test(value)) return 'sunny'
+  return 'default'
+}
+
+function getConditionIconName(conditionType) {
+  if (conditionType === 'sunny') return 'sun'
+  if (['cloudy', 'foggy', 'default'].includes(conditionType)) return 'cloud'
+  return 'weather'
+}
+
+function getForecastItems(weather) {
+  return Array.isArray(weather?.forecast) ? weather.forecast.slice(0, 5) : []
+}
+
+function getForecastDate(day, language) {
+  if (day.date) {
+    const date = new Date(`${day.date}T12:00:00`)
+    if (!Number.isNaN(date.getTime())) {
+      return {
+        weekday: new Intl.DateTimeFormat(LOCALES[language] || LOCALES.en, {
+          weekday: 'short',
+        }).format(date),
+        date: new Intl.DateTimeFormat(LOCALES[language] || LOCALES.en, {
+          day: 'numeric',
+          month: 'short',
+        }).format(date),
+      }
+    }
+  }
+  return { weekday: '', date: '' }
+}
+
+function getGuidance(weather, copy) {
+  if (!weather) {
+    return [
+      {
+        key: 'irrigation',
+        title: copy.irrigation,
+        icon: 'droplet',
+        status: 'caution',
+        description: copy.irrigationUnavailable,
+      },
+      {
+        key: 'fertilizer',
+        title: copy.fertilizer,
+        icon: 'sprout',
+        status: 'caution',
+        description: copy.fertilizerUnavailable,
+      },
+      {
+        key: 'spraying',
+        title: copy.spraying,
+        icon: 'weather',
+        status: 'caution',
+        description: copy.sprayingUnavailable,
+      },
+      {
+        key: 'inspection',
+        title: copy.inspection,
+        icon: 'leaf',
+        status: 'suitable',
+        description: copy.inspectionUnavailable,
+      },
+    ]
+  }
+
+  const temperature = toNumber(weather.temperature)
+  const rainfall = toNumber(weather.rainfall)
+  const humidity = toNumber(weather.humidity)
+  const raining = rainfall !== null && rainfall > 0
+  const hot = temperature !== null && temperature >= 32
+  const humid = humidity !== null && humidity >= 75
+
+  const irrigationStatus =
+    rainfall === null ? 'caution' : raining ? 'avoid' : hot ? 'caution' : 'suitable'
+  const fertilizerStatus =
+    rainfall === null ? 'caution' : raining ? 'avoid' : hot ? 'caution' : 'suitable'
+  const sprayingStatus = raining ? 'avoid' : 'caution'
+
+  return [
+    {
+      key: 'irrigation',
+      title: copy.irrigation,
+      icon: 'droplet',
+      status: irrigationStatus,
+      description:
+        rainfall === null
+          ? copy.irrigationUnknown
+          : raining
+            ? copy.irrigationRain
+            : hot
+              ? copy.irrigationHeat
+              : copy.irrigationNormal,
+    },
+    {
+      key: 'fertilizer',
+      title: copy.fertilizer,
+      icon: 'sprout',
+      status: fertilizerStatus,
+      description:
+        rainfall === null
+          ? copy.fertilizerUnknown
+          : raining
+            ? copy.fertilizerRain
+            : hot
+              ? copy.fertilizerHeat
+              : copy.fertilizerNormal,
+    },
+    {
+      key: 'spraying',
+      title: copy.spraying,
+      icon: 'weather',
+      status: sprayingStatus,
+      description: rainfall === null
+        ? copy.sprayingUnknown
+        : raining
+          ? copy.sprayingRain
+          : copy.sprayingDry,
+    },
+    {
+      key: 'inspection',
+      title: copy.inspection,
+      icon: 'leaf',
+      status: 'suitable',
+      description: humid || raining ? copy.inspectionDamp : copy.inspectionNormal,
+    },
+  ]
+}
+
+function formatUpdatedAt(value, language) {
+  if (!value) return null
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return null
+  return new Intl.DateTimeFormat(LOCALES[language] || LOCALES.en, {
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(date)
 }
 
 export default function WeatherPage() {
   const { language } = useLanguage()
   const copy = COPY[language] || COPY.en
-
   const [location, setLocation] = useState(() => getLocalFarmProfile().district || 'Pune')
   const [editing, setEditing] = useState(false)
   const [locationInput, setLocationInput] = useState(location)
   const [loading, setLoading] = useState(true)
   const [weather, setWeather] = useState(null)
-  const [forecast, setForecast] = useState([])
   const [unavailable, setUnavailable] = useState(false)
+  const [weatherError, setWeatherError] = useState('')
+  const [locationError, setLocationError] = useState('')
+  const requestId = useRef(0)
 
   const loadWeather = useCallback(async (loc) => {
+    const currentRequestId = ++requestId.current
     setLoading(true)
     setUnavailable(false)
-    const res = await fetchWeatherReport(loc)
-    if (res.available && res.weather) {
-      setWeather(res.weather)
-      setForecast(res.forecast || [])
+    const result = await fetchWeatherReport(loc)
+    if (currentRequestId !== requestId.current) return
+
+    if (result.available && result.weather) {
+      setWeather(result.weather)
       setUnavailable(false)
+      setWeatherError('')
     } else {
       setWeather(null)
-      setForecast([])
       setUnavailable(true)
+      setWeatherError(result.error || '')
     }
     setLoading(false)
   }, [])
@@ -122,237 +380,358 @@ export default function WeatherPage() {
     loadWeather(location)
   }, [location, loadWeather])
 
-  const handleLocationSubmit = (e) => {
-    e.preventDefault()
+  const handleLocationSubmit = (event) => {
+    event.preventDefault()
     const next = locationInput.trim()
-    if (!next) return
-    setLocation(next)
+    if (!next) {
+      setLocationError(copy.locationRequired)
+      return
+    }
+    setLocationError('')
+    if (next === location) loadWeather(next)
+    else setLocation(next)
     const currentPrefs = getLocalFarmProfile()
     saveLocalFarmProfile({ ...currentPrefs, district: next })
     setEditing(false)
   }
 
-  const handleUseSamplePreview = () => {
-    const sample = { ...DEV_MOCK_WEATHER, location: `${location} (Sample)` }
-    setWeather(sample)
-    setForecast(buildDevMockRainForecast(sample))
-    setUnavailable(false)
-  }
-
-  const advisory = weather ? buildTomatoAdvisory(weather, language) : null
+  const temperature = weather ? toNumber(weather.temperature) : null
+  const humidity = weather ? toNumber(weather.humidity) : null
+  const rainfall = weather ? toNumber(weather.rainfall) : null
+  const feelsLike = weather ? toNumber(weather.feelsLike) : null
+  const windSpeed = weather ? toNumber(weather.windSpeedMps) : null
+  const windDirection = weather ? toNumber(weather.windDirectionDegrees) : null
+  const forecast = weather ? getForecastItems(weather) : []
+  const guidance = getGuidance(weather, copy)
+  const conditionType = getConditionType(weather?.condition)
+  const conditionLabel = weather?.condition || copy.liveUnavailableLabel
+  const conditionDescription =
+    weather?.description || weather?.condition || copy.liveUnavailableMessage
+  const updatedAt = weather ? formatUpdatedAt(weather.updatedAt, language) : null
+  const getWeatherIconUrl = (icon) =>
+    icon ? `https://openweathermap.org/img/wn/${encodeURIComponent(icon)}@2x.png` : null
 
   return (
-    <div className="sm-page">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="sm-page-header">
+    <div className="sm-page wx-page">
+      <header className="wx-header">
+        <div className="wx-heading">
+          <span className="wx-eyebrow">{copy.currentHeading}</span>
           <h1 className="sm-page-title">{copy.title}</h1>
           <p className="sm-page-subtitle">{copy.subtitle}</p>
         </div>
 
-        {/* Location Picker */}
-        <div className="flex items-center gap-2 rounded-xl border border-[#DCE6DE] bg-white px-3 py-2">
-          <Icon name="mapPin" size={18} className="shrink-0 text-[#246B3C]" />
-          {editing ? (
-            <form onSubmit={handleLocationSubmit} className="flex items-center gap-2">
-              <input
-                type="text"
-                value={locationInput}
-                onChange={(e) => setLocationInput(e.target.value)}
-                aria-label={copy.locationLabel}
-                className="w-32 rounded-lg border border-[#DCE6DE] px-2.5 py-1 text-sm text-[#26352B] outline-none focus:border-[#246B3C]"
-                autoFocus
-              />
-              <button
-                type="submit"
-                className="rounded-lg bg-[#246B3C] px-3 py-1 text-xs font-semibold text-white"
-              >
-                {copy.saveLocation}
-              </button>
-            </form>
-          ) : (
-            <>
-              <span className="text-sm font-bold text-[#26352B]">
-                {weather?.location || location}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setLocationInput(location)
-                  setEditing(true)
-                }}
-                className="rounded-lg bg-[#EEF5EF] px-2.5 py-1 text-xs font-semibold text-[#246B3C]"
-              >
-                {copy.changeLocation}
-              </button>
-            </>
-          )}
+        <div className="wx-header-actions">
+          <div className="wx-location-control">
+            <Icon name="mapPin" size={18} className="wx-location-icon" />
+            {editing ? (
+              <form onSubmit={handleLocationSubmit} className="wx-location-form">
+                <input
+                  type="text"
+                  value={locationInput}
+                  onChange={(event) => setLocationInput(event.target.value)}
+                  aria-label={copy.locationLabel}
+                  aria-invalid={Boolean(locationError)}
+                  aria-describedby={locationError ? 'wx-location-error' : undefined}
+                  autoFocus
+                />
+                <button type="submit" className="wx-location-save">
+                  {copy.saveLocation}
+                </button>
+                {locationError && (
+                  <span id="wx-location-error" className="wx-location-error" role="alert">
+                    {locationError}
+                  </span>
+                )}
+              </form>
+            ) : (
+              <>
+                <span className="wx-location-name">{weather?.location || location}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLocationInput(location)
+                    setEditing(true)
+                  }}
+                  className="wx-location-change"
+                >
+                  {copy.changeLocation}
+                </button>
+              </>
+            )}
+          </div>
+          <button
+            type="button"
+            className={`wx-refresh-button${loading ? ' is-loading' : ''}`}
+            onClick={() => loadWeather(location)}
+            disabled={loading}
+          >
+            <Icon name="refresh" size={17} />
+            <span>{loading ? copy.refreshing : copy.refreshWeather}</span>
+          </button>
         </div>
       </header>
 
-      {loading ? (
-        <StatusPanel type="loading" title={copy.loadingTitle} />
-      ) : unavailable || !weather ? (
-        <StatusPanel
-          type="unavailable"
-          title={copy.unavailableTitle}
-          description={copy.unavailableDesc}
-          action={
-            <div className="flex flex-wrap justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => loadWeather(location)}
-                className="sm-btn-primary"
-              >
-                <Icon name="refresh" size={17} />
-                <span>{copy.retry}</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleUseSamplePreview}
-                className="sm-btn-secondary"
-              >
-                <span>{copy.previewSample}</span>
-              </button>
+      <>
+        {loading && !weather && (
+          <div className="wx-data-banner wx-data-banner-loading" role="status" aria-live="polite">
+            <span className="wx-data-banner-icon">
+              <Icon name="sprout" size={19} />
+            </span>
+            <div>
+              <strong>{copy.loadingTitle}</strong>
+              <p>{copy.liveUnavailableMessage}</p>
             </div>
-          }
-        />
-      ) : (
-        <>
-          {weather.isMockData && (
-            <div className="flex items-center gap-2 rounded-xl border border-dashed border-[#B9C8BD] bg-white px-4 py-2.5 text-xs font-semibold text-[#56695D]">
-              <Icon name="info" size={16} />
-              <span>{copy.mockWeatherBadge}</span>
+          </div>
+        )}
+        {unavailable && (
+          <div className="wx-data-banner wx-data-banner-unavailable" role="alert">
+            <span className="wx-data-banner-icon">
+              <Icon name="info" size={19} />
+            </span>
+            <div className="wx-data-banner-copy">
+              <strong>{copy.unavailableTitle}</strong>
+              <p>{weatherError || copy.unavailableDesc}</p>
             </div>
-          )}
+            <button
+              type="button"
+              onClick={() => loadWeather(location)}
+              className="wx-banner-retry"
+            >
+              <Icon name="refresh" size={16} />
+              <span>{copy.retry}</span>
+            </button>
+          </div>
+        )}
+        {loading && weather && (
+          <div className="wx-refresh-status" role="status" aria-live="polite">
+            <span className="wx-refresh-dot" />
+            {copy.refreshing}
+          </div>
+        )}
 
-          {/* Current Weather + Temperature & Humidity */}
-          <section className="sm-card" aria-label={copy.currentHeading}>
-            <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-4">
-                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#EEF5EF] text-[#246B3C]">
-                  <Icon name="weather" size={34} />
-                </div>
-                <div>
-                  <span className="text-xs font-semibold uppercase tracking-wide text-[#56695D]">
-                    {copy.currentHeading}
-                  </span>
-                  <div className="text-4xl font-bold text-[#26352B]">{weather.temperature}°C</div>
-                  <p className="text-sm capitalize text-[#56695D]">{weather.condition}</p>
-                </div>
+          <section
+            className={`wx-hero wx-condition-${conditionType}`}
+            aria-label={copy.currentHeading}
+          >
+            <div className="wx-hero-copy">
+              <span className="wx-condition-label">
+                {weather?.icon ? (
+                  <img
+                    className="wx-current-weather-icon"
+                    src={getWeatherIconUrl(weather.icon)}
+                    alt=""
+                  />
+                ) : (
+                  <Icon name={getConditionIconName(conditionType)} size={18} />
+                )}
+                <span>{conditionLabel}</span>
+              </span>
+              <div
+                className={`wx-temperature${temperature === null ? ' wx-temperature-unavailable' : ''}`}
+                aria-label={temperature === null ? copy.notAvailable : `${temperature}°C`}
+              >
+                {temperature === null ? '—' : `${temperature}°`}
+                {temperature !== null && <span>C</span>}
               </div>
-
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <div className="rounded-xl bg-[#F8FBF8] border border-[#DCE6DE] p-3">
-                  <span className="flex items-center gap-1.5 text-xs text-[#56695D]">
-                    <Icon name="droplet" size={14} className="text-[#246B3C]" />
-                    {copy.humidity}
+              <p className={`wx-description${weather ? '' : ' wx-description-unavailable'}`}>
+                {conditionDescription}
+              </p>
+              <div className="wx-hero-meta">
+                {feelsLike !== null && (
+                  <span>
+                    {copy.feelsLike} <strong>{feelsLike}°C</strong>
                   </span>
-                  <strong className="mt-1 block text-lg font-bold text-[#26352B]">
-                    {weather.humidity}%
-                  </strong>
-                </div>
-
-                <div className="rounded-xl bg-[#F8FBF8] border border-[#DCE6DE] p-3">
-                  <span className="flex items-center gap-1.5 text-xs text-[#56695D]">
-                    <Icon name="weather" size={14} className="text-[#246B3C]" />
-                    {copy.rainfall}
+                )}
+                {updatedAt && (
+                  <span>
+                    {copy.updated} <strong>{updatedAt}</strong>
                   </span>
-                  <strong className="mt-1 block text-lg font-bold text-[#26352B]">
-                    {weather.rainfall} mm
-                  </strong>
-                </div>
-
-                <div className="rounded-xl bg-[#F8FBF8] border border-[#DCE6DE] p-3">
-                  <span className="flex items-center gap-1.5 text-xs text-[#56695D]">
-                    <Icon name="sun" size={14} className="text-[#246B3C]" />
-                    {copy.feelsLike}
-                  </span>
-                  <strong className="mt-1 block text-lg font-bold text-[#26352B]">
-                    {weather.feelsLike}°C
-                  </strong>
-                </div>
-
-                <div className="rounded-xl bg-[#F8FBF8] border border-[#DCE6DE] p-3">
-                  <span className="flex items-center gap-1.5 text-xs text-[#56695D]">
-                    <Icon name="wind" size={14} className="text-[#246B3C]" />
-                    {copy.wind}
-                  </span>
-                  <strong className="mt-1 block text-lg font-bold text-[#26352B]">
-                    {weather.windSpeed} km/h
-                  </strong>
-                </div>
+                )}
               </div>
+            </div>
+
+            <div className={`wx-illustration wx-illustration-${conditionType}`} aria-hidden="true">
+              {conditionType === 'sunny' && (
+                <span className="wx-art-sun">
+                  <Icon name="sun" size={88} />
+                </span>
+              )}
+              {['cloudy', 'rainy', 'stormy', 'foggy', 'default'].includes(conditionType) && (
+                <span className="wx-art-cloud">
+                  <Icon name={getConditionIconName(conditionType)} size={112} />
+                </span>
+              )}
+              {(conditionType === 'rainy' || conditionType === 'stormy') && (
+                <span className="wx-rain-drops">
+                  <i />
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              )}
+              {conditionType === 'stormy' && <span className="wx-lightning" />}
+              {conditionType === 'foggy' && (
+                <span className="wx-fog-banks">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              )}
+            </div>
+
+            <div className="wx-hero-location">
+              <Icon name="mapPin" size={16} />
+              <span>{weather?.location || location}</span>
             </div>
           </section>
 
-          {/* Rain Forecast */}
-          {forecast.length > 0 && (
-            <section className="sm-card" aria-label={copy.rainForecastTitle}>
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-base font-bold text-[#26352B]">{copy.rainForecastTitle}</h2>
-                <span className="sm-badge sm-badge-mock">{copy.forecastMockNote}</span>
-              </div>
+          <section className="wx-metrics" aria-label={copy.currentHeading}>
+            <article className="wx-metric-card wx-reveal">
+              <span className="wx-metric-icon wx-icon-temperature">
+                <Icon name="sun" size={21} />
+              </span>
+              <span className="wx-metric-label">{copy.temperature}</span>
+              <strong>{temperature === null ? copy.notAvailable : `${temperature}°C`}</strong>
+            </article>
+            <article className="wx-metric-card wx-reveal">
+              <span className="wx-metric-icon wx-icon-humidity">
+                <Icon name="droplet" size={21} />
+              </span>
+              <span className="wx-metric-label">{copy.humidity}</span>
+              <strong>{humidity === null ? copy.notAvailable : `${humidity}%`}</strong>
+            </article>
+            <article className="wx-metric-card wx-reveal">
+              <span className="wx-metric-icon wx-icon-rainfall">
+                <Icon name="weather" size={21} />
+              </span>
+              <span className="wx-metric-label">{copy.rainfall}</span>
+              <strong>{rainfall === null ? copy.notAvailable : `${rainfall} mm`}</strong>
+            </article>
+            <article className="wx-metric-card wx-reveal">
+              <span className="wx-metric-icon wx-icon-wind">
+                <Icon name="wind" size={21} />
+              </span>
+              <span className="wx-metric-label">{copy.wind}</span>
+              <strong>
+                {windSpeed === null ? copy.notAvailable : `${windSpeed.toFixed(1)} m/s`}
+                {windDirection !== null && ` · ${Math.round(windDirection)}°`}
+              </strong>
+            </article>
+          </section>
 
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-                {forecast.map((day) => (
-                  <div
-                    key={day.dateLabel}
-                    className="flex flex-col items-center rounded-xl border border-[#DCE6DE] bg-[#F8FBF8] p-3 text-center"
-                  >
-                    <strong className="text-sm text-[#26352B]">{day.dayLabel}</strong>
-                    <span className="text-xs text-[#56695D]">{day.dateLabel}</span>
-                    <div className="my-2 text-base font-bold text-[#26352B]">
-                      {day.high}° <span className="text-xs font-normal text-[#56695D]">/ {day.low}°</span>
-                    </div>
-                    <span className="sm-badge sm-badge-green">
-                      {copy.rainChance}: {day.rainChance}%
+          <section className="wx-section wx-reveal" aria-label={copy.forecastTitle}>
+            <div className="wx-section-heading">
+              <div>
+                <h2>{copy.forecastTitle}</h2>
+                <p>{copy.forecastSubtitle}</p>
+              </div>
+              <span className="wx-heading-icon">
+                <Icon name="weather" size={20} />
+              </span>
+            </div>
+            {forecast.length === 0 ? (
+              <div className="wx-empty-note">
+                <Icon name="info" size={18} />
+                <p>{copy.forecastUnavailable}</p>
+              </div>
+            ) : (
+              <>
+                <div className="wx-forecast-list">
+                  {forecast.map((day, index) => {
+                    const date = getForecastDate(day, language)
+                    const high = toNumber(day.high)
+                    const low = toNumber(day.low)
+                    const rain = toNumber(day.rainfallMm)
+                    const dayType = getConditionType(day.condition)
+                    return (
+                      <article
+                        key={day.date || `${date.weekday}-${index}`}
+                        className="wx-forecast-card"
+                      >
+                        <strong className="wx-forecast-weekday">{date.weekday || copy.currentHeading}</strong>
+                        <span className="wx-forecast-date">{date.date}</span>
+                        <span className={`wx-forecast-icon wx-forecast-${dayType}`}>
+                          {day.icon ? (
+                            <img
+                              src={getWeatherIconUrl(day.icon)}
+                              alt={day.condition}
+                            />
+                          ) : (
+                            <Icon name={getConditionIconName(dayType)} size={25} />
+                          )}
+                        </span>
+                        <span className="wx-forecast-temperatures">
+                          <b>{copy.high} {high === null ? '—' : `${high}°`}</b>
+                          <span>{copy.low} {low === null ? '—' : `${low}°`}</span>
+                        </span>
+                        <span className="wx-forecast-rain">
+                          {copy.rainfallForecast}: {rain === null ? '—' : `${rain.toFixed(1)} mm`}
+                        </span>
+                      </article>
+                    )
+                  })}
+                </div>
+                {forecast.length < 5 && (
+                  <p className="wx-forecast-note">{copy.forecastIncomplete(forecast.length)}</p>
+                )}
+              </>
+            )}
+          </section>
+
+          <section className="wx-section wx-reveal" aria-label={copy.adviceTitle}>
+            <div className="wx-section-heading">
+              <div>
+                <h2>{copy.adviceTitle}</h2>
+                <p>{weather ? copy.adviceSubtitle : copy.adviceUnavailableSubtitle}</p>
+              </div>
+              <span className="wx-heading-icon wx-heading-advice">
+                <Icon name="sprout" size={20} />
+              </span>
+            </div>
+            <div className="wx-advice-grid">
+              {guidance.map((item) => (
+                <article className="wx-advice-card" key={item.key}>
+                  <span className="wx-advice-icon">
+                    <Icon name={item.icon} size={20} />
+                  </span>
+                  <div className="wx-advice-card-heading">
+                    <h3>{item.title}</h3>
+                    <span className={`wx-status-badge wx-status-${item.status}`}>
+                      {copy[item.status]}
                     </span>
                   </div>
-                ))}
-              </div>
-            </section>
-          )}
+                  <p>{item.description}</p>
+                </article>
+              ))}
+            </div>
+          </section>
 
-          {/* Relevant Tomato Crop Advisory */}
-          {advisory && (
-            <section className="sm-card-tinted" aria-label={copy.advisoryTitle}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="flex items-center gap-2 text-base font-bold text-[#26352B]">
-                  <Icon name="sprout" size={20} className="text-[#246B3C]" />
-                  <span>{copy.advisoryTitle}</span>
-                </h2>
-                <span
-                  className={`sm-badge ${
-                    advisory.riskLevel === 'High'
-                      ? 'sm-badge-danger'
-                      : advisory.riskLevel === 'Moderate'
-                      ? 'sm-badge-warn'
-                      : 'sm-badge-green'
-                  }`}
-                >
-                  {copy.riskLabel(advisory.riskLevel)}
-                </span>
+          <section className="wx-section wx-reveal" aria-label={copy.bestTimeTitle}>
+            <div className="wx-section-heading">
+              <div>
+                <h2>{copy.bestTimeTitle}</h2>
+                <p>{weather ? copy.bestTimeSubtitle : copy.bestTimeUnavailableSubtitle}</p>
               </div>
+              <span className="wx-heading-icon">
+                <Icon name="wind" size={20} />
+              </span>
+            </div>
+            <div className="wx-activity-grid">
+              {guidance.map((item) => (
+                <div className="wx-activity-item" key={item.key}>
+                  <span className="wx-activity-icon">
+                    <Icon name={item.icon} size={18} />
+                  </span>
+                  <span className="wx-activity-name">{item.title}</span>
+                  <span className={`wx-status-badge wx-status-${item.status}`}>
+                    {copy[item.status]}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
 
-              <ul className="mt-3 space-y-2 text-sm text-[#26352B]">
-                {advisory.tips.map((tip, idx) => (
-                  <li key={idx} className="flex items-start gap-2.5">
-                    <Icon name="check" size={16} className="mt-1 shrink-0 text-[#246B3C]" />
-                    <span>{tip}</span>
-                  </li>
-                ))}
-              </ul>
-
-              <div className="mt-4">
-                <Link to="/scan" className="sm-btn-primary">
-                  <Icon name="camera" size={18} />
-                  <span>{copy.checkLeafBtn}</span>
-                </Link>
-              </div>
-            </section>
-          )}
-        </>
-      )}
+      </>
     </div>
   )
 }

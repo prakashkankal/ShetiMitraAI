@@ -1,4 +1,15 @@
-import { apiGetMe, apiLogin, apiLogout, apiRegister } from '../lib/api.js'
+import {
+  apiBeginContactChange,
+  apiGetMe,
+  apiLogin,
+  apiLogout,
+  apiRegister,
+  apiResendContactChangeCode,
+  apiResendRegistrationCode,
+  apiUpdateProfile,
+  apiVerifyContactChange,
+  apiVerifyRegistration,
+} from '../lib/api.js'
 
 const PROFILE_PREFS_KEY = 'shetimitra-profile-prefs'
 
@@ -37,14 +48,44 @@ export async function fetchCurrentUser() {
   }
 }
 
-export async function loginUser({ email, password }) {
-  const res = await apiLogin(email, password)
+export async function loginUser({ identifier, password }) {
+  const res = await apiLogin(identifier, password)
   return res?.data?.user || null
 }
 
-export async function registerUser({ name, email, password, preferredLanguage = 'mr' }) {
-  const res = await apiRegister(name, email, password, preferredLanguage)
+export async function registerUser(payload) {
+  const res = await apiRegister(payload)
+  return res?.data || null
+}
+
+export async function verifyRegistrationUser({ challengeId, code }) {
+  const res = await apiVerifyRegistration(challengeId, code)
   return res?.data?.user || null
+}
+
+export async function resendRegistrationCode(challengeId) {
+  const res = await apiResendRegistrationCode(challengeId)
+  return res?.data || null
+}
+
+export async function updateUserProfile(profile) {
+  const res = await apiUpdateProfile(profile)
+  return res?.data || null
+}
+
+export async function beginUserContactChange(contact) {
+  const res = await apiBeginContactChange(contact)
+  return res?.data || null
+}
+
+export async function verifyUserContactChange({ challengeId, code }) {
+  const res = await apiVerifyContactChange(challengeId, code)
+  return res?.data || null
+}
+
+export async function resendUserContactChange(challengeId) {
+  const res = await apiResendContactChangeCode(challengeId)
+  return res?.data || null
 }
 
 export async function logoutUser() {

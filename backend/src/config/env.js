@@ -20,6 +20,21 @@ export const config = Object.freeze({
   MONGODB_URI: process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/shetimitra',
   JWT_SECRET: process.env.JWT_SECRET || 'shetimitra-dev-jwt-secret-min-32-chars-long!',
   JWT_EXPIRES_IN: optionalEnv('JWT_EXPIRES_IN', '7d'),
+  OTP_HASH_SECRET: optionalEnv(
+    'OTP_HASH_SECRET',
+    process.env.NODE_ENV === 'production'
+      ? ''
+      : 'shetimitra-local-otp-hash-secret-change-before-deploy',
+  ),
+  OTP_TTL_MINUTES: Number.parseInt(optionalEnv('OTP_TTL_MINUTES', '5'), 10),
+  SMTP_HOST: optionalEnv('SMTP_HOST'),
+  SMTP_PORT: Number.parseInt(optionalEnv('SMTP_PORT', '587'), 10),
+  SMTP_SECURE: optionalEnv('SMTP_SECURE', 'false') === 'true',
+  SMTP_USER: optionalEnv('SMTP_USER'),
+  SMTP_PASSWORD: optionalEnv('SMTP_PASSWORD'),
+  SMTP_FROM: optionalEnv('SMTP_FROM'),
+  MSG91_AUTH_KEY: optionalEnv('MSG91_AUTH_KEY'),
+  MSG91_TEMPLATE_ID: optionalEnv('MSG91_TEMPLATE_ID'),
 
   CLOUDINARY_CLOUD_NAME: optionalEnv('CLOUDINARY_CLOUD_NAME'),
   CLOUDINARY_API_KEY: optionalEnv('CLOUDINARY_API_KEY'),
@@ -37,4 +52,9 @@ export const config = Object.freeze({
   },
   get hasWeatherKey() { return !!this.WEATHER_API_KEY },
   get hasAiKey() { return !!this.AI_API_KEY },
+  get hasOtpHashSecret() { return !!this.OTP_HASH_SECRET },
+  get hasSmtp() {
+    return !!(this.SMTP_HOST && this.SMTP_FROM && this.SMTP_USER && this.SMTP_PASSWORD)
+  },
+  get hasMsg91() { return !!(this.MSG91_AUTH_KEY && this.MSG91_TEMPLATE_ID) },
 })
