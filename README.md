@@ -162,6 +162,29 @@ Access the application in your browser at `http://localhost:5173`.
 npm run build
 ```
 
+### Train the plant disease classifier
+
+The Python workflow in `ml-model/` fine-tunes the latest released
+Ultralytics image-classification model, `yolo26n-cls.pt`, on the
+38-class augmented dataset. It uses the existing `train` and `valid`
+splits under
+`Data set/archive (1)/New Plant Diseases Dataset(Augmented)/New Plant Diseases Dataset(Augmented)`.
+The separate 33-image unlabeled folder is not used for training or
+evaluation.
+
+```powershell
+python -m venv ml-model\.venv
+ml-model\.venv\Scripts\python -m pip install -r ml-model\requirements.txt
+ml-model\.venv\Scripts\python ml-model\train.py
+```
+
+Defaults are 20 epochs, early stopping, 224-pixel images, batch size 8,
+and the first available CUDA GPU (otherwise CPU). Override them with
+`--epochs`, `--batch`, `--device`, or `--data`. The best checkpoint,
+validation metrics, and run logs are written under `ml-model/runs/`,
+which is excluded from Git. The existing backend still uses Gemini;
+training does not switch or deploy the model to the application.
+
 ---
 
 ## API Reference

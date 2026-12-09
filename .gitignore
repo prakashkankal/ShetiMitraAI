@@ -18,3 +18,8 @@ Thumbs.db
 # Datasets
 Data set/
 ml-model/dataset/
+ml-model/runs/
+ml-model/.venv/
+ml-model/*.pt
+ml-model/__pycache__/
+ml-model/tests/__pycache__/

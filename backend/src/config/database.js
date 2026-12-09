@@ -17,7 +17,10 @@ export async function connectDB() {
     console.log(`[DB] Connected: ${conn.connection.host}`)
   } catch (err) {
     console.error('[DB] Connection failed:', err.message)
-    process.exit(1)
+    if (config.isProduction) {
+      process.exit(1)
+    }
+    console.warn('[DB] Continuing without MongoDB in development mode.')
   }
 }
 

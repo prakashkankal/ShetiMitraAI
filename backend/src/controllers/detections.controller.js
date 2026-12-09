@@ -1,3 +1,4 @@
+import mongoose from 'mongoose'
 import { Detection } from '../models/Detection.model.js'
 import { ApiError } from '../utils/ApiError.js'
 import { ApiResponse } from '../utils/ApiResponse.js'
@@ -42,16 +43,26 @@ export const createDetection = asyncHandler(async (req, res) => {
     throw new ApiError(400, 'Image file is required for disease detection', 'IMAGE_REQUIRED')
   }
 
-  const detection = await Detection.create({
+  const payload = {
     userId: req.user?._id || null,
     cropType,
     imageUrl,
     imageThumbnailUrl,
     cloudinaryPublicId,
     selectedLanguage,
-    modelVersion: 'gemini-vision-1.0',
+    modelVersion: cropType.toLowerCase() === 'tomato' ? 'mobilenet_v3_large-tomato' : 'gemini-vision-1.0',
     ...detectionData,
-  })
+  }
+
+  const detection =
+    mongoose.connection.readyState === 1
+      ? await Detection.create(payload)
+      : {
+          _id: new mongoose.Types.ObjectId().toString(),
+          ...payload,
+          createdAt: new Date().toISOString(),
+          persisted: false,
+        }
 
   return res.status(201).json(new ApiResponse(201, 'Detection complete', detection))
 })

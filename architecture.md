@@ -3,11 +3,11 @@
 **Status:** Initial architecture proposal\
 **Platform:** Responsive React web application\
 **Application stack:** MongoDB, Express.js, React.js, Node.js (MERN)\
-**AI approach in project synopsis:** Python 3.10, YOLOv8, Whisper, gTTS\
+**AI approach:** Python, YOLO26 image classification for leaf disease,
+Whisper, and gTTS\
 **Important:** The architecture separates the MERN application from AI
-processing. If the team confirms TensorFlow.js inference inside Node.js
-instead, update this document and the service contracts before
-implementation.
+processing. The current training workflow produces a classification
+checkpoint; it is not yet connected to the Express API.
 
 ------------------------------------------------------------------------
 
@@ -30,7 +30,7 @@ flowchart TD
     R -->|HTTPS REST API| E[Node.js + Express API]
     E --> M[(MongoDB Atlas)]
     E -->|Image inference request| AI[Python AI service]
-    AI --> Y[YOLOv8 disease model]
+    AI --> Y[YOLO26 classification model]
     AI --> W[Whisper speech-to-text]
     AI --> T[gTTS text-to-speech]
     E --> O[OpenWeather API]
@@ -82,9 +82,10 @@ environment configuration. - `utils/`: shared helpers.
 
 ### 3.3 AI Service --- `ai-service/`
 
-**Technology from synopsis:** Python 3.10, YOLOv8, Whisper, gTTS. A
-small HTTP service (for example, FastAPI) can expose these capabilities
-to Express.
+**Technology:** Python, Ultralytics YOLO26 classification, Whisper, and
+gTTS. A small HTTP service (for example, FastAPI) can expose these
+capabilities to Express. The current training workflow produces a
+classification checkpoint; it is not yet connected to the API.
 
 Responsibilities: - Validate inference requests and image format. - Run
 the configured disease model. - Return supported labels, scores, model
@@ -331,9 +332,10 @@ limits must be verified at deployment time.
 
 ## 10. Architecture Decisions Still Required
 
-1.  Confirm the model implementation: Python YOLOv8 as in the synopsis,
-    or TensorFlow.js inside Node.js. Avoid maintaining two inference
-    paths without a clear reason.
+1. The training workflow uses Python Ultralytics YOLO26 classification.
+    Decide separately whether and how to expose the trained checkpoint to
+    the application; do not maintain two inference paths without a clear
+    reason.
 2.  Finalize the first crop and supported disease labels after dataset
     review.
 3.  Decide whether farmer scans require accounts or can be anonymous.

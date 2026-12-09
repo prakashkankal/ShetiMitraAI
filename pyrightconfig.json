@@ -1,0 +1,15 @@
+{
+  "venvPath": "ml-model",
+  "venv": ".venv",
+  "extraPaths": [
+    "ml-model"
+  ],
+  "include": [
+    "ml-model"
+  ],
+  "exclude": [
+    "ml-model/.venv",
+    "**/node_modules",
+    "Data set"
+  ]
+}
