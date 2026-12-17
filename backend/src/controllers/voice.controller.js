@@ -2,7 +2,7 @@ import { asyncHandler } from '../utils/asyncHandler.js'
 import { ApiResponse } from '../utils/ApiResponse.js'
 import { ApiError } from '../utils/ApiError.js'
 import {
-  getVoiceAdvisory,
+  getAIVoiceAdvisory,
   transcribeVoiceAudio,
   generateSpeechAudio,
   deleteSpeechAudio,
@@ -15,6 +15,9 @@ export const getVoiceHealth = asyncHandler(async (_req, res) => {
       status: 'ok',
       service: 'ShetiMitra Voice Assistant (Node.js/Express)',
       speech_configured: true,
+      ai_configured: Boolean(process.env.AI_API_KEY),
+      ai_provider: process.env.AI_PROVIDER || 'gemini',
+      ai_model: process.env.AI_MODEL || 'gemini-1.5-flash',
       supported_languages: SUPPORTED_LANGUAGES,
     })
   )
@@ -27,7 +30,7 @@ export const chatVoice = asyncHandler(async (req, res) => {
   }
 
   const selectedLanguage = SUPPORTED_LANGUAGES[language] ? language : 'en'
-  const reply = getVoiceAdvisory(text, selectedLanguage)
+  const reply = await getAIVoiceAdvisory(text, selectedLanguage)
 
   return res.json(
     new ApiResponse(200, 'Advisory generated', {
@@ -49,7 +52,7 @@ export const processVoice = asyncHandler(async (req, res) => {
   }
 
   const transcribed = await transcribeVoiceAudio(req.file.buffer, language)
-  const reply = getVoiceAdvisory(transcribed, language)
+  const reply = await getAIVoiceAdvisory(transcribed, language)
   const filename = await generateSpeechAudio(reply, language)
 
   return res.json(

@@ -60,6 +60,15 @@
   white-space: nowrap;
 }
 
+.vh-language-pill select {
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #24643d;
+  font: inherit;
+  cursor: pointer;
+}
+
 .vh-layout {
   display: grid;
   grid-template-columns: minmax(270px, 0.78fr) minmax(0, 1.35fr);

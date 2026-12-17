@@ -12,13 +12,26 @@ class ApiClient {
 
   async request(path, options = {}) {
     const url = `${this.baseUrl}${path}`
-    const response = await fetch(url, {
-      credentials: 'include',
-      headers: {
-        ...options.headers,
-      },
-      ...options,
-    })
+    const controller = new AbortController()
+    const timeoutId = window.setTimeout(() => controller.abort(), 12000)
+    let response
+    try {
+      response = await fetch(url, {
+        credentials: 'include',
+        headers: {
+          ...options.headers,
+        },
+        ...options,
+        signal: controller.signal,
+      })
+    } catch (error) {
+      if (error.name === 'AbortError') {
+        throw new Error('Server request timed out')
+      }
+      throw error
+    } finally {
+      window.clearTimeout(timeoutId)
+    }
 
     let data
     try {
