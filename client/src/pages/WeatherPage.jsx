@@ -25,9 +25,15 @@ const COPY = {
     feelsLike: 'Feels like',
     updated: 'Updated',
     temperature: 'Temperature',
+    minimumTemperature: 'Minimum temperature',
+    maximumTemperature: 'Maximum temperature',
     humidity: 'Humidity',
+    pressure: 'Atmospheric pressure',
+    cloudCoverage: 'Cloud coverage',
+    visibility: 'Visibility',
     rainfall: 'Rainfall (last hour)',
     wind: 'Wind',
+    noRainfallReported: 'No rainfall reported',
     notAvailable: 'Not available',
     forecastTitle: '5-Day Forecast',
     forecastSubtitle: 'Daily highs, lows and reported rainfall from the live 3-hour forecast.',
@@ -36,6 +42,19 @@ const COPY = {
     high: 'High',
     low: 'Low',
     rainfallForecast: 'Reported rain',
+    forecastHumidity: 'Humidity',
+    forecastWind: 'Wind',
+    alertTitle: 'Weather alerts',
+    alertSubtitle: 'Warnings calculated only when the live OpenWeatherMap forecast detects a relevant condition.',
+    alertEmpty: 'No active weather alerts for the current forecast.',
+    alertSource: 'Calculated from live API weather data',
+    actualSource: 'Current weather and forecast values from OpenWeatherMap',
+    cropLabel: 'Crop',
+    cropTomato: 'Tomato',
+    cropPotato: 'Potato',
+    cropCotton: 'Cotton',
+    recommendationReason: 'Why',
+    recommendationEvidence: 'Weather evidence',
     adviceTitle: 'Weather Advice for Farmers',
     adviceSubtitle: 'Practical reminders based on conditions reported right now.',
     adviceUnavailableSubtitle: 'General reminders only; live weather data is currently unavailable.',
@@ -238,6 +257,19 @@ function getForecastDate(day, language) {
 }
 
 function getGuidance(weather, copy) {
+  if (Array.isArray(weather?.recommendations) && weather.recommendations.length) {
+    return weather.recommendations.map((item) => ({
+      key: item.key,
+      title: item.title,
+      icon: item.icon || 'sprout',
+      status: item.status || 'caution',
+      description: item.description || '',
+      reason: item.reason || '',
+      evidence: item.evidence || '',
+      source: item.source || '',
+    }))
+  }
+
   if (!weather) {
     return [
       {
@@ -339,17 +371,64 @@ function formatUpdatedAt(value, language) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return null
   return new Intl.DateTimeFormat(LOCALES[language] || LOCALES.en, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
   }).format(date)
 }
 
+export function WeatherAlertsSection({ alerts, copy }) {
+  const activeAlerts = Array.isArray(alerts) ? alerts : []
+
+  return (
+    <section className="wx-section wx-alert-section wx-reveal" aria-label={copy.alertTitle}>
+      <div className="wx-section-heading">
+        <div>
+          <h2>{copy.alertTitle}</h2>
+          <p>{copy.alertSubtitle}</p>
+        </div>
+        <span className="wx-heading-icon wx-heading-risk">
+          <Icon name="alertTriangle" size={20} />
+        </span>
+      </div>
+      {activeAlerts.length === 0 ? (
+        <div className="wx-alert-empty" role="status">
+          <Icon name="check" size={18} />
+          <p>{copy.alertEmpty}</p>
+        </div>
+      ) : (
+        <div className="wx-alert-grid">
+          {activeAlerts.map((alert, index) => (
+            <article
+              className={`wx-alert-card wx-alert-${alert.severity || 'warning'}`}
+              key={`${alert.kind || 'alert'}-${index}`}
+            >
+              <div className="wx-alert-card-heading">
+                <strong>{alert.title}</strong>
+                <span className={`wx-alert-severity wx-alert-severity-${alert.severity || 'warning'}`}>
+                  {alert.severity || 'warning'}
+                </span>
+              </div>
+              <p>{alert.message}</p>
+              <span className="wx-alert-evidence">{alert.evidence}</span>
+              <small>{copy.alertSource}</small>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
 export default function WeatherPage() {
   const { language } = useLanguage()
-  const copy = COPY[language] || COPY.en
+  const copy = { ...COPY.en, ...(COPY[language] || {}) }
   const [location, setLocation] = useState(() => getLocalFarmProfile().district || 'Pune')
   const [editing, setEditing] = useState(false)
   const [locationInput, setLocationInput] = useState(location)
+  const [crop, setCrop] = useState(() => getLocalFarmProfile().primaryCrop || 'Tomato')
   const [loading, setLoading] = useState(true)
   const [weather, setWeather] = useState(null)
   const [unavailable, setUnavailable] = useState(false)
@@ -357,11 +436,14 @@ export default function WeatherPage() {
   const [locationError, setLocationError] = useState('')
   const requestId = useRef(0)
 
-  const loadWeather = useCallback(async (loc) => {
+  const loadWeather = useCallback(async (loc, forceRefresh = false, selectedCrop = 'Tomato') => {
     const currentRequestId = ++requestId.current
     setLoading(true)
     setUnavailable(false)
-    const result = await fetchWeatherReport(loc)
+    const result = await fetchWeatherReport(loc, {
+      forceRefresh,
+      crop: selectedCrop,
+    })
     if (currentRequestId !== requestId.current) return
 
     if (result.available && result.weather) {
@@ -377,8 +459,12 @@ export default function WeatherPage() {
   }, [])
 
   useEffect(() => {
-    loadWeather(location)
-  }, [location, loadWeather])
+    loadWeather(location, false, crop)
+    const intervalId = window.setInterval(() => {
+      loadWeather(location, false, crop)
+    }, 12 * 60 * 1000)
+    return () => window.clearInterval(intervalId)
+  }, [location, crop, loadWeather])
 
   const handleLocationSubmit = (event) => {
     event.preventDefault()
@@ -388,15 +474,27 @@ export default function WeatherPage() {
       return
     }
     setLocationError('')
-    if (next === location) loadWeather(next)
+    if (next === location) loadWeather(next, false, crop)
     else setLocation(next)
     const currentPrefs = getLocalFarmProfile()
     saveLocalFarmProfile({ ...currentPrefs, district: next })
     setEditing(false)
   }
 
+  const handleCropChange = (event) => {
+    const next = event.target.value
+    setCrop(next)
+    const currentPrefs = getLocalFarmProfile()
+    saveLocalFarmProfile({ ...currentPrefs, primaryCrop: next })
+  }
+
   const temperature = weather ? toNumber(weather.temperature) : null
+  const minimumTemperature = weather ? toNumber(weather.minimumTemperatureC) : null
+  const maximumTemperature = weather ? toNumber(weather.maximumTemperatureC) : null
   const humidity = weather ? toNumber(weather.humidity) : null
+  const pressure = weather ? toNumber(weather.pressureHpa) : null
+  const cloudCoverage = weather ? toNumber(weather.cloudCoveragePercent) : null
+  const visibility = weather ? toNumber(weather.visibilityMeters) : null
   const rainfall = weather ? toNumber(weather.rainfall) : null
   const feelsLike = weather ? toNumber(weather.feelsLike) : null
   const windSpeed = weather ? toNumber(weather.windSpeedMps) : null
@@ -459,10 +557,18 @@ export default function WeatherPage() {
               </>
             )}
           </div>
+          <label className="wx-crop-control">
+            <span>{copy.cropLabel}</span>
+            <select value={crop} onChange={handleCropChange}>
+              <option value="Tomato">{copy.cropTomato}</option>
+              <option value="Potato">{copy.cropPotato}</option>
+              <option value="Cotton">{copy.cropCotton}</option>
+            </select>
+          </label>
           <button
             type="button"
             className={`wx-refresh-button${loading ? ' is-loading' : ''}`}
-            onClick={() => loadWeather(location)}
+            onClick={() => loadWeather(location, true, crop)}
             disabled={loading}
           >
             <Icon name="refresh" size={17} />
@@ -494,7 +600,7 @@ export default function WeatherPage() {
             </div>
             <button
               type="button"
-              onClick={() => loadWeather(location)}
+              onClick={() => loadWeather(location, true, crop)}
               className="wx-banner-retry"
             >
               <Icon name="refresh" size={16} />
@@ -594,6 +700,24 @@ export default function WeatherPage() {
               <strong>{temperature === null ? copy.notAvailable : `${temperature}°C`}</strong>
             </article>
             <article className="wx-metric-card wx-reveal">
+              <span className="wx-metric-icon wx-icon-temperature">
+                <Icon name="sun" size={21} />
+              </span>
+              <span className="wx-metric-label">{copy.minimumTemperature}</span>
+              <strong>
+                {minimumTemperature === null ? copy.notAvailable : `${minimumTemperature.toFixed(1)}°C`}
+              </strong>
+            </article>
+            <article className="wx-metric-card wx-reveal">
+              <span className="wx-metric-icon wx-icon-temperature">
+                <Icon name="sun" size={21} />
+              </span>
+              <span className="wx-metric-label">{copy.maximumTemperature}</span>
+              <strong>
+                {maximumTemperature === null ? copy.notAvailable : `${maximumTemperature.toFixed(1)}°C`}
+              </strong>
+            </article>
+            <article className="wx-metric-card wx-reveal">
               <span className="wx-metric-icon wx-icon-humidity">
                 <Icon name="droplet" size={21} />
               </span>
@@ -605,7 +729,9 @@ export default function WeatherPage() {
                 <Icon name="weather" size={21} />
               </span>
               <span className="wx-metric-label">{copy.rainfall}</span>
-              <strong>{rainfall === null ? copy.notAvailable : `${rainfall} mm`}</strong>
+              <strong>
+                {rainfall === null ? copy.noRainfallReported : `${rainfall.toFixed(1)} mm`}
+              </strong>
             </article>
             <article className="wx-metric-card wx-reveal">
               <span className="wx-metric-icon wx-icon-wind">
@@ -617,7 +743,38 @@ export default function WeatherPage() {
                 {windDirection !== null && ` · ${Math.round(windDirection)}°`}
               </strong>
             </article>
+            <article className="wx-metric-card wx-reveal">
+              <span className="wx-metric-icon wx-icon-pressure">
+                <Icon name="wind" size={21} />
+              </span>
+              <span className="wx-metric-label">{copy.pressure}</span>
+              <strong>{pressure === null ? copy.notAvailable : `${pressure} hPa`}</strong>
+            </article>
+            <article className="wx-metric-card wx-reveal">
+              <span className="wx-metric-icon wx-icon-cloud">
+                <Icon name="cloud" size={21} />
+              </span>
+              <span className="wx-metric-label">{copy.cloudCoverage}</span>
+              <strong>
+                {cloudCoverage === null ? copy.notAvailable : `${cloudCoverage}%`}
+              </strong>
+            </article>
+            <article className="wx-metric-card wx-reveal">
+              <span className="wx-metric-icon wx-icon-visibility">
+                <Icon name="mapPin" size={21} />
+              </span>
+              <span className="wx-metric-label">{copy.visibility}</span>
+              <strong>
+                {visibility === null ? copy.notAvailable : `${(visibility / 1000).toFixed(1)} km`}
+              </strong>
+            </article>
           </section>
+          <p className="wx-source-note">
+            <Icon name="info" size={15} />
+            {copy.actualSource}
+          </p>
+
+          {weather && <WeatherAlertsSection alerts={weather.alerts} copy={copy} />}
 
           <section className="wx-section wx-reveal" aria-label={copy.forecastTitle}>
             <div className="wx-section-heading">
@@ -665,7 +822,20 @@ export default function WeatherPage() {
                           <span>{copy.low} {low === null ? '—' : `${low}°`}</span>
                         </span>
                         <span className="wx-forecast-rain">
-                          {copy.rainfallForecast}: {rain === null ? '—' : `${rain.toFixed(1)} mm`}
+                          {copy.rainfallForecast}:{' '}
+                          {rain === null ? copy.noRainfallReported : `${rain.toFixed(1)} mm`}
+                        </span>
+                        <span className="wx-forecast-detail">
+                          {copy.forecastHumidity}:{' '}
+                          {toNumber(day.humidityPercent) === null
+                            ? '—'
+                            : `${Math.round(toNumber(day.humidityPercent))}%`}
+                        </span>
+                        <span className="wx-forecast-detail">
+                          {copy.forecastWind}:{' '}
+                          {toNumber(day.windSpeedMps) === null
+                            ? '—'
+                            : `${toNumber(day.windSpeedMps).toFixed(1)} m/s`}
                         </span>
                       </article>
                     )
@@ -701,6 +871,16 @@ export default function WeatherPage() {
                     </span>
                   </div>
                   <p>{item.description}</p>
+                  {item.reason && (
+                    <p className="wx-advice-explanation">
+                      <strong>{copy.recommendationReason}:</strong> {item.reason}
+                    </p>
+                  )}
+                  {item.evidence && (
+                    <p className="wx-advice-evidence">
+                      <strong>{copy.recommendationEvidence}:</strong> {item.evidence}
+                    </p>
+                  )}
                 </article>
               ))}
             </div>

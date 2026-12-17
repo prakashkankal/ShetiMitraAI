@@ -134,6 +134,90 @@ describe('GET /api/v1/weather', () => {
     expect(mockedFetch).toHaveBeenCalledTimes(2)
   })
 
+  it('aggregates 3-hour entries into a daily summary', async () => {
+    const entries = [
+      {
+        dt: 1_800_000_000,
+        main: { temp: 22, temp_min: 21, temp_max: 23, humidity: 70 },
+        wind: { speed: 2 },
+        clouds: { all: 20 },
+        weather: [{ description: 'clear sky', icon: '01d' }],
+        rain: { '3h': 1.5 },
+      },
+      {
+        dt: 1_800_010_800,
+        main: { temp: 27, temp_min: 26, temp_max: 28, humidity: 80 },
+        wind: { speed: 6 },
+        clouds: { all: 40 },
+        weather: [{ description: 'light rain', icon: '10d' }],
+        rain: { '3h': 2.5 },
+      },
+    ]
+    mockSuccessfulWeather(currentWeather, { list: entries })
+
+    const res = await request(app).get('/api/v1/weather?location=Aggregation%20Village')
+
+    expect(res.status).toBe(200)
+    expect(res.body.data.dailyForecast[0]).toMatchObject({
+      high: 28,
+      low: 21,
+      rainfallMm: 4,
+      humidityPercent: 75,
+      windSpeedMps: 6,
+      cloudCoveragePercent: 30,
+      condition: 'clear sky',
+      entryCount: 2,
+    })
+  })
+
+  it('generates alerts and transparent crop recommendations from forecast evidence', async () => {
+    const alertForecast = {
+      list: [{
+        dt: 1_800_000_000,
+        main: { temp: 36, temp_min: 9, temp_max: 36, humidity: 85 },
+        wind: { speed: 11 },
+        clouds: { all: 70 },
+        weather: [{ description: 'heavy intensity rain', icon: '10d' }],
+        rain: { '3h': 12 },
+      }],
+    }
+    mockSuccessfulWeather(currentWeather, alertForecast)
+
+    const res = await request(app).get(
+      '/api/v1/weather?location=Alert%20Village&crop=Tomato',
+    )
+
+    expect(res.status).toBe(200)
+    expect(res.body.data.alerts.map((alert) => alert.kind)).toEqual(
+      expect.arrayContaining(['heavy-rain', 'high-temperature', 'low-temperature', 'strong-wind']),
+    )
+    expect(res.body.data.alerts[0]).toMatchObject({
+      source: 'calculated',
+      basis: 'OpenWeatherMap current and forecast data',
+    })
+    expect(res.body.data.agriculturalRecommendations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          key: 'crop-specific',
+          title: 'Tomato crop guidance',
+          source: 'calculated',
+        }),
+      ]),
+    )
+  })
+
+  it('bypasses cached weather when refresh=true', async () => {
+    mockSuccessfulWeather()
+
+    await request(app).get('/api/v1/weather?location=Refresh%20Village')
+    const res = await request(app).get(
+      '/api/v1/weather?location=Refresh%20Village&refresh=true',
+    )
+
+    expect(res.status).toBe(200)
+    expect(mockedFetch).toHaveBeenCalledTimes(4)
+  })
+
   it('rejects invalid locations with a useful 404 response', async () => {
     mockedFetch.mockResolvedValue(response({ message: 'city not found' }, 404))
 
