@@ -171,20 +171,17 @@ export async function fetchDiagnosisHistory({ isAuthenticated }) {
 
   try {
     const res = await apiListDetections(1, 50)
-    const apiItems = (res?.data?.items || []).map((doc) =>
+    const items = (res?.data?.items || []).map((doc) =>
       normalizeDetection(doc, { source: 'api', isMockData: Boolean(doc.isDemo) })
     )
-    const apiIds = new Set(apiItems.map((i) => i.id))
-    const merged = [...apiItems, ...localItems.filter((l) => !apiIds.has(l.id))]
-    merged.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
     return {
-      items: merged,
+      items,
       source: 'api',
     }
   } catch (err) {
     return {
-      items: localItems,
-      source: 'local-fallback',
+      items: [],
+      source: 'api-error',
       error: err.message,
     }
   }

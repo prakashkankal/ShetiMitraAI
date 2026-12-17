@@ -43,6 +43,14 @@ export const createDetection = asyncHandler(async (req, res) => {
     throw new ApiError(400, 'Image file is required for disease detection', 'IMAGE_REQUIRED')
   }
 
+  if (mongoose.connection.readyState !== 1) {
+    throw new ApiError(
+      503,
+      'Database is unavailable. The diagnosis was not saved.',
+      'DATABASE_UNAVAILABLE',
+    )
+  }
+
   const payload = {
     userId: req.user?._id || null,
     cropType,
@@ -56,15 +64,7 @@ export const createDetection = asyncHandler(async (req, res) => {
     ...detectionData,
   }
 
-  const detection =
-    mongoose.connection.readyState === 1
-      ? await Detection.create(payload)
-      : {
-          _id: new mongoose.Types.ObjectId().toString(),
-          ...payload,
-          createdAt: new Date().toISOString(),
-          persisted: false,
-        }
+  const detection = await Detection.create(payload)
 
   return res.status(201).json(new ApiResponse(201, 'Detection complete', detection))
 })
