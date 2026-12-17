@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { config } from '../config/env.js'
 import { TOMATO_ADVISORY_MAP, formatPredictionName } from './tomatoAdvisoryMap.js'
+import { POTATO_ADVISORY_MAP } from './potatoAdvisoryMap.js'
+import { COTTON_ADVISORY_MAP } from './cottonAdvisoryMap.js'
 
 const execFileAsync = promisify(execFile)
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -13,6 +15,10 @@ const REPO_ROOT = path.resolve(__dirname, '../../..')
 const VENV_PYTHON = path.join(REPO_ROOT, 'ml-model', '.venv', 'Scripts', 'python.exe')
 const PREDICT_SCRIPT = path.join(REPO_ROOT, 'ml-model', 'predict_tomato.py')
 const CHECKPOINT_PATH = path.join(REPO_ROOT, 'ml-model', 'artifacts', 'tomato_mobilenetv3_best.pth')
+const POTATO_PREDICT_SCRIPT = path.join(REPO_ROOT, 'ml-model', 'predict_crop.py')
+const POTATO_CHECKPOINT_PATH = path.join(REPO_ROOT, 'ml-model', 'artifacts', 'potato_mobilenetv3_best.pth')
+const COTTON_PREDICT_SCRIPT = path.join(REPO_ROOT, 'ml-model', 'predict_crop.py')
+const COTTON_CHECKPOINT_PATH = path.join(REPO_ROOT, 'ml-model', 'artifacts', 'cotton_mobilenetv3_best.pth')
 
 async function fileExists(filePath) {
   try {
@@ -75,14 +81,92 @@ async function runLocalTomatoModel(imageBuffer) {
   }
 }
 
+async function runLocalCropModel(imageBuffer, crop) {
+  if (process.env.NODE_ENV === 'test') return null
+
+  const scriptPath = crop === 'potato'
+    ? POTATO_PREDICT_SCRIPT
+    : crop === 'cotton' ? COTTON_PREDICT_SCRIPT : null
+  const checkpointPath = crop === 'potato'
+    ? POTATO_CHECKPOINT_PATH
+    : crop === 'cotton' ? COTTON_CHECKPOINT_PATH : null
+  const advisoryMap = crop === 'potato'
+    ? POTATO_ADVISORY_MAP
+    : crop === 'cotton' ? COTTON_ADVISORY_MAP : null
+  if (!scriptPath || !checkpointPath || !advisoryMap) return null
+
+  const [hasPython, hasScript, hasCheckpoint] = await Promise.all([
+    fileExists(VENV_PYTHON),
+    fileExists(scriptPath),
+    fileExists(checkpointPath),
+  ])
+  if (!hasPython || !hasScript || !hasCheckpoint) return null
+
+  const tmpFile = path.join(os.tmpdir(), `shetimitra-leaf-${Date.now()}-${Math.random().toString(16).slice(2)}.jpg`)
+  try {
+    await fs.writeFile(tmpFile, imageBuffer)
+    const { stdout } = await execFileAsync(VENV_PYTHON, [
+      scriptPath,
+      tmpFile,
+      '--crop',
+      crop,
+      '--checkpoint',
+      checkpointPath,
+    ], { timeout: 30000 })
+    const raw = JSON.parse(stdout)
+    const info = advisoryMap[raw.diseaseName] || {}
+    const isUncertain = raw.status === 'uncertain'
+    return {
+      available: true,
+      result: {
+        diseaseName: isUncertain
+          ? `Uncertain ${crop[0].toUpperCase()}${crop.slice(1)} Leaf Sample`
+          : info.diseaseName || raw.diseaseName.replace(/___/g, ' - ').replace(/_/g, ' '),
+        scientificName: isUncertain ? 'Low model confidence' : info.scientificName || '',
+        confidence: Math.round(raw.confidence || 0),
+        status: raw.status,
+        predictions: (raw.predictions || []).map((prediction) => ({
+          name: advisoryMap[prediction.name]?.diseaseName
+            || prediction.name.replace(/___/g, ' - ').replace(/_/g, ' '),
+          score: Math.round(prediction.score || 0),
+        })),
+        symptoms: isUncertain
+          ? `The ${crop} leaf photo was not clear enough to confirm a specific disease.`
+          : info.symptoms || '',
+        culturalControl: isUncertain
+          ? 'Take a closer, clearer photo in bright daylight without glare or shadows.'
+          : info.culturalControl || '',
+        chemicalPrecautions: isUncertain ? '' : info.chemicalPrecautions || '',
+        proTip: isUncertain
+          ? 'Keep the affected leaf centered and consult your local Krishi Vigyan Kendra if needed.'
+          : info.proTip || '',
+      },
+    }
+  } catch (err) {
+    console.warn(`[Inference] Local ${crop} MobileNetV3 call failed:`, err.message)
+    return null
+  } finally {
+    await fs.unlink(tmpFile).catch(() => {})
+  }
+}
+
 /**
  * Analyse a leaf image.
  * Prefers local PyTorch MobileNetV3-Large model for Tomato when trained checkpoint exists,
  * and falls back to Gemini Vision API if configured.
  */
 export async function analyseLeafImage(imageBuffer, cropType = 'tomato') {
-  if (cropType.toLowerCase() === 'tomato') {
+  const normalizedCrop = cropType.toLowerCase()
+  if (normalizedCrop === 'tomato') {
     const localResult = await runLocalTomatoModel(imageBuffer)
+    if (localResult) return localResult
+  }
+  if (normalizedCrop === 'potato') {
+    const localResult = await runLocalCropModel(imageBuffer, 'potato')
+    if (localResult) return localResult
+  }
+  if (normalizedCrop === 'cotton') {
+    const localResult = await runLocalCropModel(imageBuffer, 'cotton')
     if (localResult) return localResult
   }
 

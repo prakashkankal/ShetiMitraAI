@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 import { Icon } from '../components/Icons.jsx'
 import { useLanguage } from '../i18n.jsx'
+import { analyzeLeafImage } from '../services/detectionService.js'
 import './dashboard.css'
 import './scan.css'
 
@@ -31,12 +32,6 @@ const sampleLeaves = [
   { id: 'tomato', crop: 'tomato', variant: 'tomato' },
   { id: 'potato', crop: 'potato', variant: 'potato' },
   { id: 'cotton', crop: 'cotton', variant: 'cotton' },
-]
-
-const predictionData = [
-  { key: 'earlyBlight', percent: 86, color: 'green' },
-  { key: 'septoria', percent: 9, color: 'amber' },
-  { key: 'healthy', percent: 5, color: 'slate' },
 ]
 
 const copyByLanguage = {
@@ -314,6 +309,8 @@ export default function ScanPage() {
   const [isDragging, setIsDragging] = useState(false)
   const [showResult, setShowResult] = useState(false)
   const [isAnalyzing, setIsAnalyzing] = useState(false)
+  const [analysisResult, setAnalysisResult] = useState(null)
+  const [analysisError, setAnalysisError] = useState('')
   const [cameraOpen, setCameraOpen] = useState(false)
   const [saved, setSaved] = useState(false)
   const [toast, setToast] = useState('')
@@ -345,6 +342,8 @@ export default function ScanPage() {
     setIsAnalyzing(false)
     setSelectedPhoto(photo)
     setFileError('')
+    setAnalysisError('')
+    setAnalysisResult(null)
     setShowResult(false)
     setSaved(false)
   }
@@ -364,6 +363,7 @@ export default function ScanPage() {
       name: file.name,
       src: URL.createObjectURL(file),
       objectUrl: true,
+      file,
     })
   }
 
@@ -385,20 +385,55 @@ export default function ScanPage() {
     window.clearTimeout(analysisTimer.current)
     setSelectedPhoto(null)
     setIsAnalyzing(false)
+    setAnalysisError('')
+    setAnalysisResult(null)
     setShowResult(false)
     setSaved(false)
     setFileError('')
   }
 
-  const startAnalysis = () => {
+  const startAnalysis = async () => {
     if (!selectedPhoto || isAnalyzing) return
     window.clearTimeout(analysisTimer.current)
     setIsAnalyzing(true)
     setShowResult(false)
-    analysisTimer.current = window.setTimeout(() => {
+    setAnalysisResult(null)
+    setAnalysisError('')
+
+    if (!selectedPhoto.file) {
       setIsAnalyzing(false)
+      setAnalysisResult({
+        cropType: `${selectedCrop[0].toUpperCase()}${selectedCrop.slice(1)}`,
+        diseaseName: copy.earlyBlight,
+        confidence: 86,
+        status: 'high',
+        simpleSummary: copy.symptom,
+        symptoms: copy.symptom,
+        predictions: [
+          { name: copy.earlyBlight, score: 86 },
+          { name: copy.septoria, score: 9 },
+          { name: copy.healthy, score: 5 },
+        ],
+        isMockData: true,
+      })
       setShowResult(true)
-    }, 2000)
+      return
+    }
+
+    try {
+      const result = await analyzeLeafImage({
+        file: selectedPhoto.file,
+        cropType: selectedCrop,
+        language,
+        previewUrl: selectedPhoto.src,
+      })
+      setAnalysisResult(result)
+      setShowResult(true)
+    } catch (error) {
+      setAnalysisError(error.message || copy.resultPlaceholder)
+    } finally {
+      setIsAnalyzing(false)
+    }
   }
 
   const handleDrop = (event) => {
@@ -564,6 +599,8 @@ export default function ScanPage() {
                     window.clearTimeout(analysisTimer.current)
                     setIsAnalyzing(false)
                     setSelectedCrop(crop)
+                    setAnalysisError('')
+                    setAnalysisResult(null)
                     setShowResult(false)
                     setSaved(false)
                   }}
@@ -657,6 +694,7 @@ export default function ScanPage() {
             )}
 
             {fileError && <p className="scan-file-error" role="alert">{fileError}</p>}
+            {analysisError && <p className="scan-file-error" role="alert">{analysisError}</p>}
 
             <div className="scan-samples">
               <span className="scan-samples-label">{copy.samplePrompt}</span>
@@ -702,27 +740,27 @@ export default function ScanPage() {
                   </div>
                   <div className="scan-diagnosis">
                     <div className="scan-diagnosis-topline">
-                      <span className="scan-disease-badge"><Icon name="leaf" size={14} />{copy.earlyBlight}</span>
+                      <span className="scan-disease-badge"><Icon name="leaf" size={14} />{analysisResult?.diseaseName || copy.resultPlaceholder}</span>
                       <div className="scan-confidence">
                         <span>{copy.confidence}</span>
-                        <strong>86%</strong>
+                        <strong>{analysisResult?.confidence ?? 0}%</strong>
                       </div>
                     </div>
-                    <div className="scan-confidence-track"><span /></div>
-                    <p className="scan-symptom-text">{copy.symptom}</p>
+                    <div className="scan-confidence-track"><span style={{ width: `${analysisResult?.confidence ?? 0}%` }} /></div>
+                    <p className="scan-symptom-text">{analysisResult?.symptoms || analysisResult?.simpleSummary || copy.resultPlaceholder}</p>
                   </div>
                 </div>
 
                 <div className="scan-predictions">
                   <h3>{copy.predictions}</h3>
-                  {predictionData.map((prediction) => (
-                    <div className="scan-prediction-row" key={prediction.key}>
+                  {(analysisResult?.predictions || []).map((prediction, index) => (
+                    <div className="scan-prediction-row" key={`${prediction.name}-${index}`}>
                       <div className="scan-prediction-label">
-                        <span>{copy[prediction.key]}</span>
-                        <strong>{prediction.percent}%</strong>
+                        <span>{prediction.name}</span>
+                        <strong>{prediction.score}%</strong>
                       </div>
-                      <div className={`scan-prediction-track prediction-${prediction.color}`}>
-                        <span style={{ width: `${prediction.percent}%` }} />
+                      <div className={`scan-prediction-track prediction-${index === 0 ? 'green' : 'amber'}`}>
+                        <span style={{ width: `${prediction.score}%` }} />
                       </div>
                     </div>
                   ))}
@@ -734,13 +772,13 @@ export default function ScanPage() {
                 </div>
 
                 <div className="scan-result-actions">
-                  <button
-                    type="button"
+                  <Link
+                    to="/result"
+                    state={{ result: analysisResult }}
                     className="scan-button scan-button-green"
-                    onClick={() => showToast(copy.advisoryToast)}
                   >
                     {copy.advisory}<Icon name="arrow" size={14} />
-                  </button>
+                  </Link>
                   <Link to="/assistant" className="scan-button scan-button-purple">
                     <Icon name="mic" size={15} />{copy.askVoice}
                   </Link>

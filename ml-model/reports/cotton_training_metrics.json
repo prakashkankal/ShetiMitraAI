@@ -1,0 +1,183 @@
+{
+  "architecture": "mobilenet_v3_large",
+  "crop": "cotton",
+  "dataset": "F:\\Projects\\ShetiMitraAI\\Data set\\Cotton Disease",
+  "class_names": [
+    "diseased cotton leaf",
+    "diseased cotton plant",
+    "fresh cotton leaf",
+    "fresh cotton plant"
+  ],
+  "train_images": 1951,
+  "val_images": 253,
+  "best_val_accuracy": 0.9881,
+  "evaluation": {
+    "overall_accuracy": 0.9881,
+    "per_class": {
+      "diseased cotton leaf": {
+        "support": 43,
+        "accuracy": 0.9767,
+        "precision": 1.0,
+        "recall": 0.9767,
+        "f1": 0.9882
+      },
+      "diseased cotton plant": {
+        "support": 78,
+        "accuracy": 0.9872,
+        "precision": 1.0,
+        "recall": 0.9872,
+        "f1": 0.9935
+      },
+      "fresh cotton leaf": {
+        "support": 66,
+        "accuracy": 1.0,
+        "precision": 0.9706,
+        "recall": 1.0,
+        "f1": 0.9851
+      },
+      "fresh cotton plant": {
+        "support": 66,
+        "accuracy": 0.9848,
+        "precision": 0.9848,
+        "recall": 0.9848,
+        "f1": 0.9848
+      }
+    },
+    "confusion_matrix": [
+      [
+        42,
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        77,
+        0,
+        1
+      ],
+      [
+        0,
+        0,
+        66,
+        0
+      ],
+      [
+        0,
+        0,
+        1,
+        65
+      ]
+    ]
+  },
+  "history": [
+    {
+      "stage": 1,
+      "epoch": 1,
+      "train_loss": 0.4638,
+      "train_acc": 0.8206,
+      "val_loss": 0.7847,
+      "val_acc": 0.7273,
+      "seconds": 41.3
+    },
+    {
+      "stage": 1,
+      "epoch": 2,
+      "train_loss": 0.1874,
+      "train_acc": 0.9334,
+      "val_loss": 0.3123,
+      "val_acc": 0.8854,
+      "seconds": 23.9
+    },
+    {
+      "stage": 1,
+      "epoch": 3,
+      "train_loss": 0.1735,
+      "train_acc": 0.9375,
+      "val_loss": 0.3249,
+      "val_acc": 0.8854,
+      "seconds": 23.5
+    },
+    {
+      "stage": 2,
+      "epoch": 1,
+      "train_loss": 0.1218,
+      "train_acc": 0.9564,
+      "val_loss": 0.1214,
+      "val_acc": 0.9802,
+      "seconds": 45.8
+    },
+    {
+      "stage": 2,
+      "epoch": 2,
+      "train_loss": 0.0651,
+      "train_acc": 0.979,
+      "val_loss": 0.1011,
+      "val_acc": 0.9763,
+      "seconds": 23.6
+    },
+    {
+      "stage": 2,
+      "epoch": 3,
+      "train_loss": 0.0446,
+      "train_acc": 0.9862,
+      "val_loss": 0.1209,
+      "val_acc": 0.9723,
+      "seconds": 24.6
+    },
+    {
+      "stage": 2,
+      "epoch": 4,
+      "train_loss": 0.0298,
+      "train_acc": 0.9856,
+      "val_loss": 0.0888,
+      "val_acc": 0.9802,
+      "seconds": 23.0
+    },
+    {
+      "stage": 2,
+      "epoch": 5,
+      "train_loss": 0.0179,
+      "train_acc": 0.9933,
+      "val_loss": 0.0679,
+      "val_acc": 0.9881,
+      "seconds": 22.7
+    },
+    {
+      "stage": 2,
+      "epoch": 6,
+      "train_loss": 0.0225,
+      "train_acc": 0.9928,
+      "val_loss": 0.0978,
+      "val_acc": 0.9881,
+      "seconds": 23.2
+    },
+    {
+      "stage": 2,
+      "epoch": 7,
+      "train_loss": 0.0168,
+      "train_acc": 0.9949,
+      "val_loss": 0.0844,
+      "val_acc": 0.9881,
+      "seconds": 24.2
+    },
+    {
+      "stage": 2,
+      "epoch": 8,
+      "train_loss": 0.0131,
+      "train_acc": 0.9954,
+      "val_loss": 0.0623,
+      "val_acc": 0.9881,
+      "seconds": 25.1
+    },
+    {
+      "stage": 2,
+      "epoch": 9,
+      "train_loss": 0.016,
+      "train_acc": 0.9944,
+      "val_loss": 0.0517,
+      "val_acc": 0.9881,
+      "seconds": 23.8
+    }
+  ]
+}

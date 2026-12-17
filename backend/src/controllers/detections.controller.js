@@ -50,7 +50,9 @@ export const createDetection = asyncHandler(async (req, res) => {
     imageThumbnailUrl,
     cloudinaryPublicId,
     selectedLanguage,
-    modelVersion: cropType.toLowerCase() === 'tomato' ? 'mobilenet_v3_large-tomato' : 'gemini-vision-1.0',
+    modelVersion: ['tomato', 'potato', 'cotton'].includes(cropType.toLowerCase())
+      ? `mobilenet_v3_large-${cropType.toLowerCase()}`
+      : 'gemini-vision-1.0',
     ...detectionData,
   }
 

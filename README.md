@@ -164,6 +164,31 @@ npm run build
 
 ### Train the plant disease classifier
 
+The tomato model and Potato model can be trained separately with the
+dataset-aware MobileNetV3 pipeline:
+
+```powershell
+python -m venv ml-model\.venv
+ml-model\.venv\Scripts\python -m pip install -r ml-model\requirements.txt
+ml-model\.venv\Scripts\python ml-model\train_crop.py --crop potato
+ml-model\.venv\Scripts\python ml-model\predict_crop.py <leaf-image> --crop potato --checkpoint ml-model\artifacts\potato_mobilenetv3_best.pth
+```
+
+Potato training uses the `Potato___*` folders and writes
+`artifacts/potato_mobilenetv3_best.pth` plus
+`reports/potato_training_metrics.json`.
+
+The Cotton dataset can be trained through the same pipeline:
+
+```powershell
+ml-model\.venv\Scripts\python ml-model\train_crop.py --crop cotton --data "Data set\Cotton Disease"
+```
+
+It writes `artifacts/cotton_mobilenetv3_best.pth` and
+`reports/cotton_training_metrics.json`. Chilli is not yet available in
+the bundled dataset, so it requires labeled image folders before local
+training or inference can be enabled.
+
 The Python workflow in `ml-model/` fine-tunes the latest released
 Ultralytics image-classification model, `yolo26n-cls.pt`, on the
 38-class augmented dataset. It uses the existing `train` and `valid`

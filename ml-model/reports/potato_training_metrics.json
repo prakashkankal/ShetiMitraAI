@@ -1,0 +1,130 @@
+{
+  "architecture": "mobilenet_v3_large",
+  "crop": "potato",
+  "dataset": "F:\\Projects\\ShetiMitraAI\\Data set\\archive (1)\\New Plant Diseases Dataset(Augmented)\\New Plant Diseases Dataset(Augmented)",
+  "class_names": [
+    "Potato___Early_blight",
+    "Potato___healthy",
+    "Potato___Late_blight"
+  ],
+  "train_images": 5702,
+  "val_images": 1426,
+  "best_val_accuracy": 1.0,
+  "evaluation": {
+    "overall_accuracy": 1.0,
+    "per_class": {
+      "Potato___Early_blight": {
+        "support": 485,
+        "accuracy": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "Potato___healthy": {
+        "support": 456,
+        "accuracy": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "Potato___Late_blight": {
+        "support": 485,
+        "accuracy": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      }
+    },
+    "confusion_matrix": [
+      [
+        485,
+        0,
+        0
+      ],
+      [
+        0,
+        456,
+        0
+      ],
+      [
+        0,
+        0,
+        485
+      ]
+    ]
+  },
+  "history": [
+    {
+      "stage": 1,
+      "epoch": 1,
+      "train_loss": 0.1245,
+      "train_acc": 0.9526,
+      "val_loss": 0.1039,
+      "val_acc": 0.9593,
+      "seconds": 565.6
+    },
+    {
+      "stage": 1,
+      "epoch": 2,
+      "train_loss": 0.0644,
+      "train_acc": 0.976,
+      "val_loss": 0.0259,
+      "val_acc": 0.9895,
+      "seconds": 49.8
+    },
+    {
+      "stage": 1,
+      "epoch": 3,
+      "train_loss": 0.0562,
+      "train_acc": 0.9783,
+      "val_loss": 0.0099,
+      "val_acc": 0.9965,
+      "seconds": 52.5
+    },
+    {
+      "stage": 2,
+      "epoch": 1,
+      "train_loss": 0.0181,
+      "train_acc": 0.9944,
+      "val_loss": 0.0016,
+      "val_acc": 1.0,
+      "seconds": 100.1
+    },
+    {
+      "stage": 2,
+      "epoch": 2,
+      "train_loss": 0.0074,
+      "train_acc": 0.9972,
+      "val_loss": 0.0004,
+      "val_acc": 1.0,
+      "seconds": 121.0
+    },
+    {
+      "stage": 2,
+      "epoch": 3,
+      "train_loss": 0.0052,
+      "train_acc": 0.9981,
+      "val_loss": 0.0005,
+      "val_acc": 1.0,
+      "seconds": 100.2
+    },
+    {
+      "stage": 2,
+      "epoch": 4,
+      "train_loss": 0.0014,
+      "train_acc": 0.9991,
+      "val_loss": 0.0002,
+      "val_acc": 1.0,
+      "seconds": 85.4
+    },
+    {
+      "stage": 2,
+      "epoch": 5,
+      "train_loss": 0.0032,
+      "train_acc": 0.9986,
+      "val_loss": 0.0001,
+      "val_acc": 1.0,
+      "seconds": 111.2
+    }
+  ]
+}
