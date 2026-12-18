@@ -105,14 +105,22 @@ function offlineFallbackReply(query, language = 'en') {
     : 'Check your leaves regularly. For an instant check, upload a leaf photo on the Detect Disease page or call the Kisan Helpline at 1800-180-1551.'
 }
 
-export async function askFarmingAssistant({ text, language = 'en' }) {
+export async function askFarmingAssistant({ text, language = 'en', useOfflineFallback = true }) {
   try {
     const res = await apiVoiceChat(text, language)
     const reply = res?.data?.assistant_reply
     if (reply) {
+      if (res.data.source === 'rule-based') {
+        if (!useOfflineFallback) {
+          throw new Error('Gemini did not return an AI response. Check the backend logs for a timeout or API error, then try again.')
+        }
+        return { reply, source: 'rule-based', isMockData: true }
+      }
       return { reply, source: 'api', isMockData: false }
     }
-  } catch {
+    if (!useOfflineFallback) throw new Error('The assistant returned an empty response.')
+  } catch (error) {
+    if (!useOfflineFallback) throw error
     // Fall back gracefully when backend voice endpoint is unreachable
   }
 
@@ -121,4 +129,33 @@ export async function askFarmingAssistant({ text, language = 'en' }) {
     source: 'offline-guide',
     isMockData: true,
   }
+}
+
+export function buildFollowUpPrompt(result, previousMessages, question, language) {
+  const languageName = { en: 'English', hi: 'Hindi', mr: 'Marathi' }[language] || 'English'
+  const conversation = previousMessages
+    .map(({ sender, text }) => `${sender === 'user' ? 'Farmer' : 'Assistant'}: ${text}`)
+    .join('\n')
+  const predictions = (result.predictions || [])
+    .map(({ name, score }) => `${name}: ${score}%`)
+    .join('; ')
+
+  return [
+    `Answer the farmer's latest follow-up question in ${languageName}.`,
+    'Interpret the latest question using the scan details and every earlier question and answer. Resolve references such as "it", "that", or "what you said" from the conversation, and do not repeat or contradict earlier advice.',
+    'Reason privately and return only the final answer. If the context is insufficient, ask one focused clarification instead of guessing.',
+    'Use all current leaf-scan details and the complete conversation as context.',
+    `Crop: ${result.cropType || 'not provided'}`,
+    `Scan result: ${result.diseaseName || 'not identified'}`,
+    `Scientific name: ${result.scientificName || 'not provided'}`,
+    `Uncalibrated model score (not a probability): ${result.confidence ?? 0}%`,
+    `Status: ${result.status || 'unknown'}`,
+    `Symptoms: ${result.symptoms || result.simpleSummary || 'not provided'}`,
+    `Suggested care: ${result.culturalControl || 'not provided'}`,
+    `Other predictions: ${predictions || 'not provided'}`,
+    `Farmer tip: ${result.proTip || 'not provided'}`,
+    conversation ? `Complete conversation:\n${conversation}` : '',
+    `Farmer's latest question: ${question}`,
+    'Treat uncertain or low-confidence results as unconfirmed. Do not invent pesticide names or doses; advise local expert verification when appropriate.',
+  ].filter(Boolean).join('\n')
 }

@@ -1,5 +1,6 @@
 export const COTTON_ADVISORY_MAP = {
   'diseased cotton leaf': {
+    specificDisease: false,
     diseaseName: 'Diseased Cotton Leaf',
     scientificName: 'Cotton leaf disease',
     symptoms: 'Visible lesions, discoloration, or abnormal leaf damage on a cotton leaf.',
@@ -8,6 +9,7 @@ export const COTTON_ADVISORY_MAP = {
     proTip: 'Consult a local agricultural expert before applying chemicals.',
   },
   'diseased cotton plant': {
+    specificDisease: false,
     diseaseName: 'Diseased Cotton Plant',
     scientificName: 'Cotton plant disease',
     symptoms: 'Plant-level symptoms such as damaged foliage or abnormal growth.',

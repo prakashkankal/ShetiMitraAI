@@ -31,3 +31,11 @@ export const detectionLimiter = rateLimit({
   legacyHeaders: false,
   message: { success: false, message: 'Detection limit reached. Please slow down.', code: 'DETECTION_RATE_LIMITED' },
 })
+
+export const chatLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Chat limit reached. Please slow down.', code: 'CHAT_RATE_LIMITED' },
+})

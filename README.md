@@ -1,6 +1,6 @@
 # ShetiMitra AI (शेतमित्र AI)
 
-An AI-driven agricultural companion and crop diagnostic platform built for Indian farmers. It provides real-time crop disease detection from leaf imagery, regional agro-meteorological advisory, multilingual assistance (Marathi, Hindi, English), and expert-curated agronomic disease protocols.
+An agricultural decision-support project for Indian farmers. It provides crop-leaf image screening, scan-aware follow-up chat, weather information, and Marathi, Hindi, and English assistance. Predictions are not confirmed diagnoses; advice is limited to the supported local reference guide.
 
 ---
 
@@ -25,7 +25,7 @@ ShetiMitraAI/
 │   │   ├── middleware/         # Security (Helmet, CORS), Auth (JWT), Upload (Multer), Rate Limiters
 │   │   ├── models/             # Mongoose schemas (User, Detection, Crop)
 │   │   ├── routes/             # RESTful API endpoints (/api/v1/*)
-│   │   ├── services/           # External integrations (Gemini Vision AI, Cloudinary, OpenWeatherMap)
+│   │   ├── services/           # Local inference, disease guide, Gemini, Cloudinary, OpenWeatherMap
 │   │   ├── utils/              # Standardized ApiResponse, ApiError, asyncHandler
 │   │   ├── validators/         # Zod schemas for input validation
 │   │   ├── app.js              # Express app initialization & security pipeline
@@ -57,9 +57,9 @@ ShetiMitraAI/
 - **Authentication**: JWT stored in HttpOnly cookies + Bearer token support
 - **Password Hashing**: bcryptjs (12 salt rounds)
 - **Input Validation**: Zod
-- **Image Storage**: Cloudinary (optional fallback to memory/data URLs)
-- **AI Inference Engine**: Google Gemini Vision API (`gemini-1.5-flash`)
-- **Weather Service**: OpenWeatherMap API with rule-based agro-meteorological disease risk modeling
+- **Image Storage**: Cloudinary (optional; local/in-memory fallback)
+- **AI Inference Engine**: Local Tomato, Potato, and Cotton MobileNetV3 checkpoints; optional Gemini fallback for supported crops and chat
+- **Weather Service**: OpenWeatherMap API with practical guidance based on reported current conditions
 - **Security**: Helmet, express-rate-limit, cors with exact origin matching
 - **Testing**: Jest 29 + Supertest
 
@@ -70,7 +70,8 @@ ShetiMitraAI/
 ### Prerequisites
 - Node.js >= 18.x
 - npm >= 9.x
-- (Optional) MongoDB Atlas account, Cloudinary account, Google Gemini API key, OpenWeatherMap key
+- Python 3 and the packages in `ml-model/requirements.txt` for image validation and local inference
+- (Optional) MongoDB Atlas, Cloudinary, Google Gemini API key, OpenWeatherMap key
 
 ---
 
@@ -108,11 +109,25 @@ CLOUDINARY_API_SECRET=
 # OpenWeatherMap (Optional)
 WEATHER_API_KEY=
 
-# Gemini Vision AI for Leaf Disease Detection (Optional)
+# Gemini AI for Leaf Disease Detection and Scan Chat (Optional; backend only)
 AI_PROVIDER=gemini
-AI_API_KEY=
-AI_MODEL=gemini-1.5-flash
+GEMINI_API_KEY=
+GEMINI_MODEL=gemini-3.6-flash
+GEMINI_REQUEST_TIMEOUT_MS=60000
+
+# Local inference / validation
+DISEASE_CONFIDENCE_THRESHOLD_PCT=65
+# Optional override; defaults to ml-model\.venv\Scripts\python.exe on Windows
+ML_PYTHON_EXECUTABLE=
 ```
+`AI_API_KEY` and `AI_MODEL` remain supported as legacy aliases. The Gemini request deadline must be between 1000 and 120000 milliseconds. Never put `GEMINI_API_KEY` in the client environment. The confidence cutoff is configurable from 0 to 100, but is not calibrated as a disease probability.
+
+Create the Python environment from the repository root before starting the backend:
+```powershell
+python -m venv ml-model\.venv
+ml-model\.venv\Scripts\python -m pip install -r ml-model\requirements.txt
+```
+For local predictions, ensure the crop checkpoint files exist under `ml-model/artifacts/`. If local inference is unavailable, the backend uses Gemini only when configured; without either provider, it returns an explicit unavailable error instead of fabricating a result.
 
 #### Run Database Seed Script
 To seed the crop disease advisory knowledge base (Tomato, Cotton, Potato):
@@ -130,7 +145,11 @@ The API server will listen on `http://localhost:5000`. Test health at `http://lo
 ```bash
 npm test
 ```
-Runs 20 automated unit and integration tests across health, crops, authentication, and detections.
+The standalone connectivity check makes a real Gemini request and is intentionally not part of the automated suite:
+```bash
+npm run test:gemini
+```
+Run it from `backend/` after setting a valid backend Gemini key.
 
 ---
 
@@ -162,10 +181,11 @@ Access the application in your browser at `http://localhost:5173`.
 npm run build
 ```
 
-### Train the plant disease classifier
+### Local crop models
 
-The tomato model and Potato model can be trained separately with the
-dataset-aware MobileNetV3 pipeline:
+The backend uses existing MobileNetV3 checkpoints for Tomato, Potato, and Cotton. Chilli is not supported because there is no corresponding checkpoint. Missing/invalid images are rejected before inference; uploads are limited to 5 MB and JPEG, PNG, or WebP.
+
+The crop-specific MobileNetV3 models can be trained separately. For example:
 
 ```powershell
 python -m venv ml-model\.venv
@@ -174,41 +194,18 @@ ml-model\.venv\Scripts\python ml-model\train_crop.py --crop potato
 ml-model\.venv\Scripts\python ml-model\predict_crop.py <leaf-image> --crop potato --checkpoint ml-model\artifacts\potato_mobilenetv3_best.pth
 ```
 
-Potato training uses the `Potato___*` folders and writes
-`artifacts/potato_mobilenetv3_best.pth` plus
-`reports/potato_training_metrics.json`.
-
-The Cotton dataset can be trained through the same pipeline:
+The potato command uses `Potato___*` folders and writes
+`artifacts/potato_mobilenetv3_best.pth` and
+`reports/potato_training_metrics.json`. Cotton can be trained with:
 
 ```powershell
 ml-model\.venv\Scripts\python ml-model\train_crop.py --crop cotton --data "Data set\Cotton Disease"
 ```
 
-It writes `artifacts/cotton_mobilenetv3_best.pth` and
-`reports/cotton_training_metrics.json`. Chilli is not yet available in
-the bundled dataset, so it requires labeled image folders before local
-training or inference can be enabled.
-
-The Python workflow in `ml-model/` fine-tunes the latest released
-Ultralytics image-classification model, `yolo26n-cls.pt`, on the
-38-class augmented dataset. It uses the existing `train` and `valid`
-splits under
-`Data set/archive (1)/New Plant Diseases Dataset(Augmented)/New Plant Diseases Dataset(Augmented)`.
-The separate 33-image unlabeled folder is not used for training or
-evaluation.
-
-```powershell
-python -m venv ml-model\.venv
-ml-model\.venv\Scripts\python -m pip install -r ml-model\requirements.txt
-ml-model\.venv\Scripts\python ml-model\train.py
-```
-
-Defaults are 20 epochs, early stopping, 224-pixel images, batch size 8,
-and the first available CUDA GPU (otherwise CPU). Override them with
-`--epochs`, `--batch`, `--device`, or `--data`. The best checkpoint,
-validation metrics, and run logs are written under `ml-model/runs/`,
-which is excluded from Git. The existing backend still uses Gemini;
-training does not switch or deploy the model to the application.
+Training writes crop checkpoints and metrics under `ml-model/artifacts/`
+and `ml-model/reports/`. Training or dataset validation metrics are not a
+measure of real-world diagnostic accuracy; the Tomato report includes
+duplicate images across its train/validation splits.
 
 ---
 
@@ -232,35 +229,39 @@ All endpoints are prefixed with `/api/v1`.
 ### 3. Leaf Disease Detection (`/detections`)
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| `POST` | `/detections` | Optional | Upload crop leaf image (multipart/form-data) for AI inference |
+| `POST` | `/detections` | Optional | Upload JPEG/PNG/WebP (max 5 MB); returns a scan ID and prediction |
 | `GET` | `/detections` | Protected | List user's historical detection scans (paginated) |
+| `POST` | `/detections/chat` | Protected | Ask which disease is meant when no scan is active |
 | `GET` | `/detections/:id` | Protected | Retrieve full diagnostic details of a scan |
+| `GET` | `/detections/:scanId/chat` | Protected owner | Retrieve conversation saved for that scan |
+| `POST` | `/detections/:scanId/chat` | Protected owner | Ask a question with scan context; saves the conversation |
 | `DELETE` | `/detections/:id` | Protected | Soft-delete a diagnostic record |
 
 ### 4. Crop Disease Knowledge Base (`/crops`)
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
 | `GET` | `/crops` | Public | List all diseases (supports `?crop=tomato` filter) |
-| `GET` | `/crops/:id` | Public | Get expert agronomic protocol for a specific disease |
+| `GET` | `/crops/:id` | Public | Get the bundled reference entry for a specific disease |
 
 ### 5. Agro-Meteorological Weather (`/weather`)
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| `GET` | `/weather?location=Pune` | Public | Get live weather conditions and calculated fungal disease risk |
+| `GET` | `/weather?location=Pune` | Public | Get live weather conditions and forecast (requires `WEATHER_API_KEY`) |
 
 ---
 
 ## Graceful Fallback Strategy (Offline / Demo Mode)
 
-ShetiMitra AI is architected with a resilient **zero-crash fallback hierarchy**:
-1. **AI Disease Inference**: If `AI_API_KEY` is not provided or the remote service is unreachable, the API returns a structured `503` response. The frontend seamlessly handles this by allowing the user to explore sample datasets and rule-based diagnostic steps without crashing.
-2. **Weather Data**: If `WEATHER_API_KEY` is unconfigured, the frontend automatically displays default agro-meteorological metrics for Maharashtra with a clear informational tag.
-3. **Scan History**: If the user is unauthenticated or the backend database is offline, scan records and user preferences are automatically stored and managed in browser `localStorage`.
-4. **Disease Directory**: Guidance protocols default to the locally bundled agronomist-reviewed database if the backend database has not been seeded yet.
+The application uses explicit fallbacks instead of inventing outputs:
+1. **Disease screening**: Tomato, Potato, and Cotton local models work without Gemini. The configurable confidence threshold is uncalibrated, not a probability; low-confidence or unsupported results are labelled as such. If inference is unavailable, the API returns an error rather than saving a fabricated scan. Cloudinary is optional.
+2. **Scan chat**: Saved scans are owner-checked. Common supported disease questions use the local guide; unsupported questions return an explicit unavailable response if Gemini cannot answer. Chat is stored separately for each scan.
+3. **Weather Data**: Live weather requires `WEATHER_API_KEY`; missing/invalid provider configuration is shown as unavailable rather than live data.
+4. **Scan History**: If the user is unauthenticated or the backend database is offline, scan records and user preferences are stored in browser `localStorage`.
+5. **Disease Directory**: Guidance can use the locally bundled reference guide if the backend database has not been seeded yet.
 
 ---
 
 ## License & Agricultural Safety Disclaimer
 
-> **Important Agricultural Disclaimer**: Diagnoses, predictions, and recommendations provided by ShetiMitra AI are decision-support aids based on computer vision models and agricultural reference protocols. They do not substitute on-site physical evaluation by certified agricultural extension officers or Krishi Vigyan Kendra (KVK) agronomists. Adhere strictly to product labels and regional Pre-Harvest Intervals (PHI) before applying chemical crop protection products.
+> **Important Agricultural Disclaimer**: Model outputs are screening suggestions, not confirmed diagnoses, and the displayed score is uncalibrated. The app does not provide pesticide names or dosages. Consult a local agricultural extension officer or Krishi Vigyan Kendra (KVK) for diagnosis and treatment decisions.
 

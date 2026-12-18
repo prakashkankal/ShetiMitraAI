@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { Icon } from '../components/Icons.jsx'
+import { useAuth } from '../context/AuthContext.jsx'
 import { useLanguage } from '../i18n.jsx'
+import { apiGetDetectionChat, apiPostDetectionChat } from '../lib/api.js'
 import { askFarmingAssistant } from '../services/assistantService.js'
 import './TapToSpeak.css'
 
@@ -16,7 +18,7 @@ const COPY = {
     conversationHint: 'Ask about crop health, pests, watering, and more.',
     languageName: 'English',
     tapSpeak: 'Tap to Speak',
-    listening: 'Listening... Tap again to send',
+    listening: 'Listening... Stop, edit the transcript, then send',
     placeholder: 'Type your farming question...',
     send: 'Send',
     thinking: 'Getting advice...',
@@ -25,6 +27,12 @@ const COPY = {
     offlineNote: 'Offline guide reply (voice server unreachable)',
     noSpeechSupport: 'Voice input is not supported in this browser. You can type your question below.',
     micDenied: 'Microphone permission was denied.',
+    speechNetworkError: 'Speech recognition could not connect. Type your question and send it.',
+    speechUnavailable: 'No speech voice is available for this language on this device.',
+    scanContextHint: (crop, disease) => `Chat is using this scan: ${crop} · ${disease}`,
+    scanGreeting: (crop, disease) => `I have this saved scan as context: ${crop} · ${disease}. What would you like to know?`,
+    scanChatUnavailable: 'This scan chat is unavailable. Sign in and use a saved scan to keep the conversation linked.',
+    scanChatLoadError: 'Could not load this scan conversation. Please retry.',
     checkLeaf: 'Have a leaf photo? Detect Disease',
     greeting: 'Hello! Ask me about tomato spots, pests, watering, or fertilizer.',
     samples: [
@@ -43,7 +51,7 @@ const COPY = {
     conversationHint: 'पीक आरोग्य, कीड, पाणी आणि इतर प्रश्न विचारा.',
     languageName: 'मराठी',
     tapSpeak: 'बोलण्यासाठी दाबा',
-    listening: 'ऐकत आहे... पाठवण्यासाठी पुन्हा दाबा',
+    listening: 'ऐकत आहे... थांबवा, मजकूर दुरुस्त करा आणि पाठवा',
     placeholder: 'तुमचा शेतीविषयक प्रश्न लिहा...',
     send: 'पाठवा',
     thinking: 'सल्ला शोधत आहे...',
@@ -52,6 +60,12 @@ const COPY = {
     offlineNote: 'ऑफलाइन मार्गदर्शक उत्तर (सर्व्हरशी संपर्क नाही)',
     noSpeechSupport: 'या ब्राउझरमध्ये आवाज ओळख उपलब्ध नाही. कृपया खाली प्रश्न लिहा.',
     micDenied: 'मायक्रोफोन वापरण्याची परवानगी नाकारली आहे.',
+    speechNetworkError: 'आवाज ओळख सेवा जोडली गेली नाही. प्रश्न लिहून पाठवा.',
+    speechUnavailable: 'या डिव्हाइसवर या भाषेसाठी आवाज उपलब्ध नाही.',
+    scanContextHint: (crop, disease) => `या तपासणीचा संदर्भ वापरत आहे: ${crop} · ${disease}`,
+    scanGreeting: (crop, disease) => `जतन केलेल्या तपासणीचा संदर्भ: ${crop} · ${disease}. तुम्हाला काय जाणून घ्यायचे आहे?`,
+    scanChatUnavailable: 'या तपासणीची चॅट उपलब्ध नाही. संभाषण जोडण्यासाठी साइन इन करून जतन केलेली तपासणी वापरा.',
+    scanChatLoadError: 'तपासणीचे संभाषण लोड झाले नाही. कृपया पुन्हा प्रयत्न करा.',
     checkLeaf: 'पानाचा फोटो आहे का? रोग तपासा',
     greeting: 'नमस्कार! टोमॅटोवरील डाग, कीड, पाणी किंवा खताविषयी प्रश्न विचारा.',
     samples: [
@@ -70,7 +84,7 @@ const COPY = {
     conversationHint: 'फसल, कीट, सिंचाई और देखभाल के बारे में पूछें।',
     languageName: 'हिंदी',
     tapSpeak: 'बोलने के लिए दबाएं',
-    listening: 'सुन रहे हैं... भेजने के लिए फिर दबाएं',
+    listening: 'सुन रहे हैं... रोकें, लिखे शब्द सुधारें और भेजें',
     placeholder: 'अपना खेती का सवाल लिखें...',
     send: 'भेजें',
     thinking: 'सलाह ला रहे हैं...',
@@ -79,6 +93,12 @@ const COPY = {
     offlineNote: 'ऑफ़लाइन गाइड उत्तर (सर्वर उपलब्ध नहीं)',
     noSpeechSupport: 'इस ब्राउज़र में बोलकर पूछने की सुविधा नहीं है। कृपया नीचे लिखें।',
     micDenied: 'माइक्रोफ़ोन की अनुमति नहीं मिली।',
+    speechNetworkError: 'वाणी पहचान सेवा से जुड़ नहीं सके। सवाल लिखकर भेजें।',
+    speechUnavailable: 'इस डिवाइस पर इस भाषा के लिए आवाज उपलब्ध नहीं है।',
+    scanContextHint: (crop, disease) => `इस स्कैन का संदर्भ उपयोग हो रहा है: ${crop} · ${disease}`,
+    scanGreeting: (crop, disease) => `सहेजे गए स्कैन का संदर्भ: ${crop} · ${disease}। आप क्या जानना चाहेंगे?`,
+    scanChatUnavailable: 'इस स्कैन की चैट उपलब्ध नहीं है। बातचीत जोड़ने के लिए साइन इन करके सहेजा गया स्कैन खोलें।',
+    scanChatLoadError: 'स्कैन बातचीत लोड नहीं हुई। कृपया फिर कोशिश करें।',
     checkLeaf: 'पत्ती की फोटो है? रोग जांचें',
     greeting: 'नमस्ते! टमाटर के धब्बे, कीट, सिंचाई या खाद के बारे में पूछें।',
     samples: [
@@ -91,7 +111,15 @@ const COPY = {
 
 export default function TapToSpeak() {
   const { language } = useLanguage()
+  const { isAuthenticated } = useAuth()
+  const location = useLocation()
   const copy = COPY[language] || COPY.en
+  const routeState = location.state || {}
+  const scanContext = routeState.result || null
+  const scanId = routeState.scanId || scanContext?.scanId || ''
+  const canUseScanChat = !scanId || (
+    isAuthenticated && scanContext?.chatAvailable !== false
+  )
 
   const [messages, setMessages] = useState([
     { id: 'welcome', sender: 'assistant', text: copy.greeting, isMockData: false },
@@ -99,6 +127,7 @@ export default function TapToSpeak() {
   const [input, setInput] = useState('')
   const [listening, setListening] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [loadingHistory, setLoadingHistory] = useState(false)
   const [error, setError] = useState('')
   const [speakingId, setSpeakingId] = useState('')
 
@@ -108,10 +137,59 @@ export default function TapToSpeak() {
   useEffect(() => {
     setMessages((prev) =>
       prev.length === 1 && prev[0].id === 'welcome'
-        ? [{ id: 'welcome', sender: 'assistant', text: copy.greeting, isMockData: false }]
+        ? [{
+            id: 'welcome',
+            sender: 'assistant',
+            text: copy.greeting,
+            isMockData: false,
+          }]
         : prev
     )
   }, [copy.greeting])
+
+  useEffect(() => {
+    let active = true
+    const scanGreeting = scanContext?.diseaseName
+      ? copy.scanGreeting(scanContext.cropType, scanContext.diseaseName)
+      : copy.greeting
+
+    setInput('')
+    setError('')
+    if (!scanId) {
+      setLoadingHistory(false)
+      setMessages([{ id: 'welcome', sender: 'assistant', text: copy.greeting, isMockData: false }])
+      return () => { active = false }
+    }
+
+    if (!canUseScanChat) {
+      setLoadingHistory(false)
+      setMessages([{ id: 'welcome', sender: 'assistant', text: scanGreeting, isMockData: false }])
+      setError(copy.scanChatUnavailable)
+      return () => { active = false }
+    }
+
+    setLoadingHistory(true)
+    apiGetDetectionChat(scanId)
+      .then((response) => {
+        if (!active) return
+        const history = (response?.data?.messages || []).map((message, index) => ({
+          id: message._id || `${message.sender}-${index}`,
+          sender: message.sender,
+          text: message.text,
+        }))
+        setMessages(history.length
+          ? history
+          : [{ id: 'welcome', sender: 'assistant', text: scanGreeting, isMockData: false }])
+      })
+      .catch((err) => {
+        if (active) setError(err.message || copy.scanChatLoadError)
+      })
+      .finally(() => {
+        if (active) setLoadingHistory(false)
+      })
+
+    return () => { active = false }
+  }, [canUseScanChat, copy, scanContext, scanId])
 
   useEffect(() => {
     return () => {
@@ -127,7 +205,7 @@ export default function TapToSpeak() {
   }, [])
 
   const speak = (msgId, text) => {
-    if (!window.speechSynthesis) return
+    if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') return
     if (speakingId === msgId) {
       window.speechSynthesis.cancel()
       setSpeakingId('')
@@ -135,37 +213,69 @@ export default function TapToSpeak() {
     }
     window.speechSynthesis.cancel()
     const utter = new SpeechSynthesisUtterance(text.replace(/[•*#_]/g, ''))
-    utter.lang = language === 'mr' ? 'mr-IN' : language === 'hi' ? 'hi-IN' : 'en-IN'
+    const locale = language === 'mr' ? 'mr-IN' : language === 'hi' ? 'hi-IN' : 'en-IN'
+    const voices = window.speechSynthesis.getVoices()
+    const preferredVoice = voices.find((voice) => voice.lang.toLowerCase() === locale.toLowerCase())
+      || voices.find((voice) => voice.lang.toLowerCase().startsWith(locale.slice(0, 2).toLowerCase()))
+    if (voices.length && !preferredVoice) {
+      setError(copy.speechUnavailable)
+      return
+    }
+    if (preferredVoice) utter.voice = preferredVoice
+    utter.lang = locale
     utter.rate = 0.92
     utter.onstart = () => setSpeakingId(msgId)
     utter.onend = () => setSpeakingId('')
-    utter.onerror = () => setSpeakingId('')
+    utter.onerror = () => {
+      setSpeakingId('')
+      setError(copy.speechUnavailable)
+    }
     window.speechSynthesis.speak(utter)
   }
 
   const sendQuery = async (rawText) => {
     const query = rawText.trim()
-    if (!query || busy) return
+    if (!query || busy || loadingHistory) return
+    if (scanId && !canUseScanChat) {
+      setError(copy.scanChatUnavailable)
+      return
+    }
     setError('')
-    setInput('')
+    if (listening && recognitionRef.current) {
+      recognitionRef.current.stop()
+      setListening(false)
+    }
 
     const userMsg = { id: `u-${Date.now()}`, sender: 'user', text: query }
     setMessages((prev) => [...prev, userMsg])
     setBusy(true)
 
     try {
-      const res = await askFarmingAssistant({ text: query, language })
-      const replyId = `a-${Date.now()}`
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: replyId,
-          sender: 'assistant',
-          text: res.reply,
-          isMockData: res.isMockData,
-        },
-      ])
+      if (scanId) {
+        const response = await apiPostDetectionChat(scanId, query, language)
+        const history = (response?.data?.messages || []).map((message, index) => ({
+          id: message._id || `${message.sender}-${index}`,
+          sender: message.sender,
+          text: message.text,
+        }))
+        if (!response?.data?.reply) throw new Error(copy.scanChatLoadError)
+        setMessages(history)
+      } else {
+        const response = await askFarmingAssistant({ text: query, language })
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            sender: 'assistant',
+            text: response.reply,
+            isMockData: response.isMockData,
+          },
+        ])
+      }
+      setInput('')
     } catch (err) {
+      setMessages((prev) => prev.filter((message) => message.id !== userMsg.id))
+      setInput(query)
       setError(err.message || 'Could not get response.')
     } finally {
       setBusy(false)
@@ -183,10 +293,6 @@ export default function TapToSpeak() {
         }
       }
       setListening(false)
-      if (transcriptRef.current.trim()) {
-        sendQuery(transcriptRef.current)
-        transcriptRef.current = ''
-      }
       return
     }
 
@@ -197,6 +303,8 @@ export default function TapToSpeak() {
     }
 
     try {
+      if (window.speechSynthesis) window.speechSynthesis.cancel()
+      setSpeakingId('')
       const recognition = new SpeechRecognition()
       recognitionRef.current = recognition
       recognition.continuous = false
@@ -207,7 +315,7 @@ export default function TapToSpeak() {
       recognition.onstart = () => setListening(true)
       recognition.onresult = (event) => {
         let text = ''
-        for (let i = event.resultIndex; i < event.results.length; i++) {
+        for (let i = 0; i < event.results.length; i++) {
           text += event.results[i][0].transcript
         }
         transcriptRef.current = text
@@ -215,7 +323,13 @@ export default function TapToSpeak() {
       }
       recognition.onerror = (event) => {
         setListening(false)
-        setError(event.error === 'not-allowed' ? copy.micDenied : copy.noSpeechSupport)
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          setError(copy.micDenied)
+        } else if (event.error === 'network') {
+          setError(copy.speechNetworkError)
+        } else {
+          setError(copy.noSpeechSupport)
+        }
       }
       recognition.onend = () => {
         setListening(false)
@@ -256,6 +370,7 @@ export default function TapToSpeak() {
               className={`vh-mic-button${listening ? ' is-listening' : ''}`}
               aria-label={listening ? copy.listening : copy.tapSpeak}
               aria-pressed={listening}
+              disabled={busy || loadingHistory || !canUseScanChat}
             >
               <Icon name="mic" size={36} />
             </button>
@@ -264,21 +379,23 @@ export default function TapToSpeak() {
 
           {error && <p role="alert" className="vh-error">{error}</p>}
 
-          <div className="vh-quick-questions">
-            <h3>{copy.quickQuestions}</h3>
-            {copy.samples.map((question) => (
-              <button
-                key={question}
-                type="button"
-                onClick={() => sendQuery(question)}
-                disabled={busy}
-                className="vh-question-button"
-              >
-                <span>{question}</span>
-                <Icon name="arrow" size={16} />
-              </button>
-            ))}
-          </div>
+          {!scanId && (
+            <div className="vh-quick-questions">
+              <h3>{copy.quickQuestions}</h3>
+              {copy.samples.map((question) => (
+                <button
+                  key={question}
+                  type="button"
+                  onClick={() => sendQuery(question)}
+                  disabled={busy}
+                  className="vh-question-button"
+                >
+                  <span>{question}</span>
+                  <Icon name="arrow" size={16} />
+                </button>
+              ))}
+            </div>
+          )}
 
           <Link to="/scan" className="vh-scan-link">
             <Icon name="camera" size={16} />
@@ -292,11 +409,16 @@ export default function TapToSpeak() {
             <span className="vh-chat-avatar"><Icon name="sparkles" size={18} /></span>
             <div>
               <h2 id="vh-chat-heading">{copy.conversation}</h2>
-              <p>{copy.conversationHint}</p>
+              <p>
+                {scanId && scanContext?.diseaseName
+                  ? copy.scanContextHint(scanContext.cropType, scanContext.diseaseName)
+                  : copy.conversationHint}
+              </p>
             </div>
           </header>
 
           <div className="vh-chat-log" role="log" aria-live="polite">
+            {loadingHistory && <p className="vh-thinking" role="status">{copy.thinking}</p>}
             {messages.map((message) => (
               <div
                 key={message.id}
@@ -342,10 +464,11 @@ export default function TapToSpeak() {
               placeholder={copy.placeholder}
               aria-label={copy.placeholder}
               className="vh-composer-input"
+              disabled={busy || loadingHistory || !canUseScanChat}
             />
             <button
               type="submit"
-              disabled={!input.trim() || busy}
+              disabled={!input.trim() || busy || loadingHistory || !canUseScanChat}
               className="vh-send-button"
             >
               <Icon name="arrow" size={18} />

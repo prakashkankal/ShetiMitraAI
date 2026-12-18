@@ -3,6 +3,18 @@ import { config } from '../config/env.js'
 
 // eslint-disable-next-line no-unused-vars
 export function errorMiddleware(err, req, res, next) {
+  if (err.name === 'MulterError') {
+    const statusCode = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400
+    const message = err.code === 'LIMIT_FILE_SIZE'
+      ? 'Image is larger than the 5 MB upload limit.'
+      : 'The uploaded image could not be accepted.'
+    return res.status(statusCode).json({
+      success: false,
+      message,
+      code: err.code === 'LIMIT_FILE_SIZE' ? 'FILE_TOO_LARGE' : 'INVALID_UPLOAD',
+    })
+  }
+
   // Mongoose validation error
   if (err.name === 'ValidationError') {
     const messages = Object.values(err.errors).map((e) => e.message)

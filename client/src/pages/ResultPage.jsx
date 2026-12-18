@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { Icon } from '../components/Icons.jsx'
 import StatusPanel from '../components/StatusPanel.jsx'
+import { useAuth } from '../context/AuthContext.jsx'
 import { useLanguage } from '../i18n.jsx'
-import { fetchDiagnosisById, getLastResult } from '../services/detectionService.js'
+import { apiGetDetectionChat, apiPostDetectionChat } from '../lib/api.js'
+import { fetchDiagnosisById, getLastResult, saveScanArchive } from '../services/detectionService.js'
+import './scan.css'
 
 const COPY = {
   en: {
@@ -15,11 +18,13 @@ const COPY = {
     sampleBadge: 'Sample Demo Data',
     healthyBadge: 'Healthy Leaf',
     uncertainBadge: 'Result Uncertain',
-    confirmedBadge: 'Disease Detected',
-    matchLabel: (pct) => `${pct}% match`,
+    unsupportedBadge: 'Not Supported',
+    confirmedBadge: 'Model suggests',
+    matchLabel: (pct) => `Model score ${pct}% (not calibrated)`,
     uncertainHeading: 'Photo is unclear — please retake in daylight',
     uncertainText:
       'We could not confirm the disease reliably. To protect your crop, we do not suggest chemical sprays when confidence is low. Please take a closer, bright photo or ask your local agricultural officer.',
+    unsupportedText: 'The model output does not identify a specific disease in the supported guide. This is not a diagnosis.',
     simpleSummary: 'What this means',
     symptoms: 'Symptoms to look for',
     careSteps: 'How to care for your crop',
@@ -28,6 +33,35 @@ const COPY = {
     helpfulTip: 'Farmer tip',
     listen: 'Listen to Advice',
     stopListen: 'Stop Voice',
+    chatHistory: 'Follow-up conversation',
+    farmer: 'You',
+    assistant: 'ShetiMitra',
+    archiveWarning: 'The saved photo or conversation could not be loaded from browser storage.',
+    advisoryAssistant: 'ShetiMitra',
+    askVoice: 'Ask Voice Assistant',
+    predictions: 'Top 3 Predictions',
+    followUpTitle: 'Ask about this result',
+    followUpPlaceholder: 'Ask a question about this result...',
+    followUpSend: 'Send',
+    followUpThinking: 'Getting an answer...',
+    followUpOffline: 'Using the offline farming guide; answers may be limited.',
+    followUpError: 'Could not get an answer. Please try again.',
+    followUpRetry: 'Retry',
+    chatSignIn: 'Sign in to ask questions about this scan.',
+    chatNotSaved: 'This scan is not saved to your account, so its chat is unavailable.',
+    chatNeedsOwnedScan: 'This scan was not created under your account. Sign in and scan again to use disease chat.',
+    signIn: 'Sign in',
+    historySaving: 'Saving this scan and chat to History...',
+    historySaved: 'This scan and chat are saved in History.',
+    historySaveError: 'Could not save this conversation. Please check browser storage and try again.',
+    diseaseTitle: 'Disease',
+    solutionTitle: 'Solution',
+    effectTitle: 'Effect on the crop',
+    resultIntro: (name, score) => `The model suggests ${name}; its uncalibrated score is ${score}%.`,
+    uncertainIntro: (score) => `This result is uncertain (uncalibrated model score: ${score}%).`,
+    uncertainEffect: 'The effect on the crop cannot be determined until the disease is confirmed.',
+    noAdvisory: 'No advisory details are available for this result. Please consult a local agricultural expert.',
+    safety: 'This is a model suggestion, not a confirmed diagnosis. The displayed score is not a calibrated probability; ask an agricultural expert to verify it.',
   },
   mr: {
     backToScan: 'दुसरे पान तपासा',
@@ -38,11 +72,13 @@ const COPY = {
     sampleBadge: 'नमुना डेमो डेटा',
     healthyBadge: 'निरोगी पान',
     uncertainBadge: 'अनिश्चित निकाल',
-    confirmedBadge: 'रोग आढळला',
-    matchLabel: (pct) => `${pct}% जुळणारे`,
+    unsupportedBadge: 'समर्थित नाही',
+    confirmedBadge: 'मॉडेलचा अंदाज',
+    matchLabel: (pct) => `मॉडेल गुण ${pct}% (कॅलिब्रेटेड नाहीत)`,
     uncertainHeading: 'फोटो स्पष्ट नाही — कृपया उजेडात पुन्हा फोटो घ्या',
     uncertainText:
       'रोगाची खात्रीशीर ओळख होऊ शकली नाही. पिकाच्या सुरक्षिततेसाठी आम्ही कमी खात्री असताना औषध फवारणी सुचवत नाही. कृपया दिवसाच्या उजेडात जवळून स्पष्ट फोटो घ्या.',
+    unsupportedText: 'मॉडेलचा निकाल समर्थित मार्गदर्शकातील विशिष्ट रोग ओळखत नाही. हे निदान नाही.',
     simpleSummary: 'सोप्या भाषेत माहिती',
     symptoms: 'पानावरील लक्षणे',
     careSteps: 'पिकाची काळजी कशी घ्यावी',
@@ -51,6 +87,35 @@ const COPY = {
     helpfulTip: 'उपयुक्त सल्ला',
     listen: 'सल्ला आवाजात ऐका',
     stopListen: 'आवाज थांबवा',
+    chatHistory: 'पुढील संभाषण',
+    farmer: 'तुम्ही',
+    assistant: 'शेतीमित्र',
+    archiveWarning: 'जतन केलेला फोटो किंवा संभाषण ब्राउझर स्टोरेजमधून लोड होऊ शकले नाही.',
+    advisoryAssistant: 'शेतीमित्र',
+    askVoice: 'आवाज सहाय्यकाला विचारा',
+    predictions: 'शीर्ष 3 अंदाज',
+    followUpTitle: 'या निकालाबद्दल विचारा',
+    followUpPlaceholder: 'या निकालाबद्दल प्रश्न लिहा...',
+    followUpSend: 'पाठवा',
+    followUpThinking: 'उत्तर शोधत आहे...',
+    followUpOffline: 'ऑफलाइन शेती मार्गदर्शकाकडून उत्तर; माहिती मर्यादित असू शकते.',
+    followUpError: 'उत्तर मिळाले नाही. कृपया पुन्हा प्रयत्न करा.',
+    followUpRetry: 'पुन्हा प्रयत्न करा',
+    chatSignIn: 'या तपासणीबद्दल प्रश्न विचारण्यासाठी साइन इन करा.',
+    chatNotSaved: 'ही तपासणी तुमच्या खात्यात जतन नाही, त्यामुळे तिची चॅट उपलब्ध नाही.',
+    chatNeedsOwnedScan: 'ही तपासणी तुमच्या खात्यातून केलेली नाही. रोगावरील चॅटसाठी साइन इन करून पुन्हा तपासणी करा.',
+    signIn: 'साइन इन',
+    historySaving: 'ही तपासणी आणि चॅट इतिहासात जतन होत आहे...',
+    historySaved: 'ही तपासणी आणि चॅट इतिहासात जतन झाली आहे.',
+    historySaveError: 'संभाषण जतन झाले नाही. ब्राउझर स्टोरेज तपासून पुन्हा प्रयत्न करा.',
+    diseaseTitle: 'रोग',
+    solutionTitle: 'उपाय',
+    effectTitle: 'पिकावरील परिणाम',
+    resultIntro: (name, score) => `मॉडेलनुसार ${name} असू शकतो; गुण ${score}% आहेत, ही कॅलिब्रेटेड शक्यता नाही.`,
+    uncertainIntro: (score) => `हा निकाल अनिश्चित आहे (मॉडेल गुण ${score}%, कॅलिब्रेटेड नाहीत).`,
+    uncertainEffect: 'रोग निश्चित होईपर्यंत पिकावरील परिणाम सांगता येत नाही.',
+    noAdvisory: 'या निकालासाठी सल्ला उपलब्ध नाही. कृपया स्थानिक कृषी तज्ज्ञांचा सल्ला घ्या.',
+    safety: 'हा मॉडेलचा अंदाज आहे, निश्चित निदान नाही. गुण कॅलिब्रेटेड शक्यता नाहीत; कृषी तज्ज्ञांकडून खात्री करा.',
   },
   hi: {
     backToScan: 'दूसरी पत्ती जांचें',
@@ -61,11 +126,13 @@ const COPY = {
     sampleBadge: 'नमूना डेमो डेटा',
     healthyBadge: 'स्वस्थ पत्ती',
     uncertainBadge: 'अनिश्चित परिणाम',
-    confirmedBadge: 'रोग की पहचान हुई',
-    matchLabel: (pct) => `${pct}% मेल`,
+    unsupportedBadge: 'समर्थित नहीं',
+    confirmedBadge: 'मॉडल का सुझाव',
+    matchLabel: (pct) => `मॉडल स्कोर ${pct}% (कैलिब्रेटेड नहीं)`,
     uncertainHeading: 'फोटो साफ नहीं है — कृपया दिन की रोशनी में दोबारा फोटो लें',
     uncertainText:
       'हम रोग की पक्की पहचान नहीं कर सके। फसल की सुरक्षा के लिए कम भरोसे पर दवा की सलाह नहीं दी जाती। कृपया साफ रोशनी में नजदीक से फोटो लें।',
+    unsupportedText: 'मॉडल का परिणाम समर्थित गाइड के किसी विशेष रोग की पहचान नहीं करता। यह निदान नहीं है।',
     simpleSummary: 'आसान शब्दों में जानकारी',
     symptoms: 'पत्ती पर लक्षण',
     careSteps: 'फसल की देखभाल कैसे करें',
@@ -74,7 +141,300 @@ const COPY = {
     helpfulTip: 'किसान सलाह',
     listen: 'सलाह बोलकर सुनें',
     stopListen: 'आवाज रोकें',
+    chatHistory: 'आगे की बातचीत',
+    farmer: 'आप',
+    assistant: 'शेतीमित्र',
+    archiveWarning: 'सहेजी गई फोटो या बातचीत ब्राउज़र स्टोरेज से लोड नहीं हो सकी।',
+    advisoryAssistant: 'शेतीमित्र',
+    askVoice: 'वॉइस असिस्टेंट से पूछें',
+    predictions: 'शीर्ष 3 अनुमान',
+    followUpTitle: 'इस परिणाम के बारे में पूछें',
+    followUpPlaceholder: 'इस परिणाम के बारे में सवाल लिखें...',
+    followUpSend: 'भेजें',
+    followUpThinking: 'जवाब तैयार हो रहा है...',
+    followUpOffline: 'ऑफ़लाइन खेती गाइड से जवाब; जानकारी सीमित हो सकती है।',
+    followUpError: 'जवाब नहीं मिल सका। कृपया फिर से कोशिश करें।',
+    followUpRetry: 'फिर कोशिश करें',
+    chatSignIn: 'इस स्कैन के बारे में पूछने के लिए साइन इन करें।',
+    chatNotSaved: 'यह स्कैन आपके खाते में सहेजा नहीं गया है, इसलिए इसकी चैट उपलब्ध नहीं है।',
+    chatNeedsOwnedScan: 'यह स्कैन आपके खाते से नहीं बनाया गया था। बीमारी की चैट के लिए साइन इन करके फिर से स्कैन करें।',
+    signIn: 'साइन इन',
+    historySaving: 'यह जांच और चैट इतिहास में सहेजी जा रही है...',
+    historySaved: 'यह जांच और चैट इतिहास में सहेजी गई है।',
+    historySaveError: 'बातचीत सहेजी नहीं जा सकी। ब्राउज़र स्टोरेज जांचें और फिर कोशिश करें।',
+    diseaseTitle: 'रोग',
+    solutionTitle: 'उपाय',
+    effectTitle: 'फसल पर प्रभाव',
+    resultIntro: (name, score) => `मॉडल के अनुसार ${name} हो सकता है; इसका स्कोर ${score}% है, यह कैलिब्रेटेड संभावना नहीं है।`,
+    uncertainIntro: (score) => `यह परिणाम अनिश्चित है (मॉडल स्कोर ${score}%, कैलिब्रेटेड नहीं)।`,
+    uncertainEffect: 'रोग की पुष्टि होने तक फसल पर प्रभाव नहीं बताया जा सकता।',
+    noAdvisory: 'इस परिणाम के लिए सलाह उपलब्ध नहीं है। कृपया स्थानीय कृषि विशेषज्ञ से संपर्क करें।',
+    safety: 'यह मॉडल का सुझाव है, पक्का निदान नहीं। स्कोर कैलिब्रेटेड संभावना नहीं है; कृषि विशेषज्ञ से पुष्टि करें।',
   },
+}
+
+function getHistoryChatSections(result, copy) {
+  const isUncertain = result.status === 'uncertain'
+    || result.status === 'unsupported'
+    || result.confidence < (result.confidenceThreshold ?? 65)
+  const solutionParts = [result.culturalControl, result.proTip].filter(Boolean)
+
+  return [
+    {
+      title: copy.diseaseTitle,
+      text: result.status === 'unsupported'
+        ? copy.unsupportedText
+        : isUncertain
+        ? copy.uncertainIntro(result.confidence ?? 0)
+        : copy.resultIntro(result.diseaseName, result.confidence ?? 0),
+    },
+    {
+      title: copy.solutionTitle,
+      text: isUncertain
+        ? copy.uncertainText
+        : solutionParts.join(' ') || copy.noAdvisory,
+    },
+    {
+      title: copy.effectTitle,
+      text: isUncertain
+        ? copy.uncertainEffect
+        : result.symptoms || result.simpleSummary || copy.noAdvisory,
+    },
+  ]
+}
+
+function HistoryScanChat({ result, copy, language, isSpeaking, onToggleSpeak }) {
+  const { isAuthenticated } = useAuth()
+  const [messages, setMessages] = useState(() => result.conversation || [])
+  const [question, setQuestion] = useState('')
+  const [isBusy, setIsBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [saveStatus, setSaveStatus] = useState('')
+  const logEndRef = useRef(null)
+  const messageIdRef = useRef(0)
+  const isUncertain = result.status === 'uncertain'
+    || result.status === 'unsupported'
+    || result.confidence < (result.confidenceThreshold ?? 65)
+  const sections = getHistoryChatSections(result, copy)
+
+  useEffect(() => {
+    let active = true
+    setMessages(result.conversation || [])
+    setQuestion('')
+    setError('')
+    setSaveStatus('')
+    if (isAuthenticated && result.scanId && result.persisted && result.chatAvailable) {
+      apiGetDetectionChat(result.scanId)
+        .then((response) => {
+          if (!active) return
+          setMessages((response?.data?.messages || []).map((message) => ({
+            id: message._id || `${message.sender}-${message.createdAt}`,
+            sender: message.sender,
+            text: message.text,
+          })))
+        })
+        .catch((requestError) => {
+          if (active) setError(requestError.message || copy.followUpError)
+        })
+    }
+    return () => {
+      active = false
+    }
+  }, [copy.followUpError, isAuthenticated, result.conversation, result.id, result.persisted, result.scanId])
+
+  useEffect(() => {
+    logEndRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' })
+  }, [messages, isBusy])
+
+  const persistConversation = async (conversation) => {
+    setSaveStatus('saving')
+    try {
+      await saveScanArchive(result, { conversation })
+      setSaveStatus('saved')
+    } catch {
+      setSaveStatus('error')
+    }
+  }
+
+  const sendFollowUpQuestion = async (event) => {
+    event?.preventDefault()
+    const text = question.trim()
+    if (!text || isBusy) return
+    if (!isAuthenticated) {
+      setError(copy.chatSignIn)
+      return
+    }
+    if (!result.scanId || !result.persisted || !result.chatAvailable) {
+      setError(result.persisted ? copy.chatNeedsOwnedScan : copy.chatNotSaved)
+      return
+    }
+
+    setError('')
+    setIsBusy(true)
+
+    try {
+      const response = await apiPostDetectionChat(result.scanId, text, language)
+      if (!response?.data?.reply) throw new Error(copy.followUpError)
+      const completedConversation = (response.data.messages || []).map((message) => ({
+        id: message._id || `${message.sender}-${++messageIdRef.current}`,
+        sender: message.sender,
+        text: message.text,
+      }))
+      setMessages(completedConversation)
+      setQuestion('')
+      await persistConversation(completedConversation)
+    } catch (requestError) {
+      setError(requestError.message || copy.followUpError)
+    } finally {
+      setIsBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <section className="scan-result-content">
+        <div className="scan-result-photo-column">
+          <div className="scan-result-image">
+            {result.imageUrl ? (
+              <img src={result.imageUrl} alt={result.diseaseName} />
+            ) : (
+              <Icon name="leaf" size={48} />
+            )}
+          </div>
+          <div className="scan-result-photo-actions">
+            <Link to="/history" className="scan-button scan-button-light">
+              <Icon name="history" size={15} />{copy.viewHistory}
+            </Link>
+            <Link to="/scan" className="scan-button scan-button-green">
+              <Icon name="camera" size={15} />{copy.backToScan}
+            </Link>
+          </div>
+          <div className="sm-card">
+            <span className="sm-badge sm-badge-green">{result.cropType}</span>
+            <h2 className="mt-2 text-lg font-bold text-[#26352B]">{result.diseaseName}</h2>
+            <p className="mt-1 text-sm text-[#56695D]">{copy.matchLabel(result.confidence ?? 0)}</p>
+          </div>
+        </div>
+
+        <section className="scan-result-chat-panel" aria-label={copy.followUpTitle}>
+          <div className="scan-result-chat-header">
+            <div className="scan-result-chat-heading">
+              <span className="dashboard-panel-icon"><Icon name="sparkles" size={16} /></span>
+              <div>
+                <h3>{copy.followUpTitle}</h3>
+                <p>{result.diseaseName} · {copy.matchLabel(result.confidence ?? 0)}</p>
+              </div>
+            </div>
+            {window.speechSynthesis && (
+              <button
+                type="button"
+                className="scan-button scan-button-light scan-chat-listen-button"
+                onClick={onToggleSpeak}
+              >
+                <Icon name={isSpeaking ? 'pause' : 'volume'} size={15} />
+                {isSpeaking ? copy.stopListen : copy.listen}
+              </button>
+            )}
+          </div>
+
+          <div className="scan-followup-log scan-result-chat-log" role="log" aria-live="polite">
+            <article className={`scan-followup-message scan-result-diagnosis${isUncertain ? ' is-uncertain' : ''}`}>
+              <strong>{copy.advisoryAssistant}</strong>
+              <div className="scan-advisory-sections">
+                {sections.map((section) => (
+                  <div className="scan-advisory-section" key={section.title}>
+                    <strong>{section.title}</strong>
+                    <p>{section.text}</p>
+                  </div>
+                ))}
+              </div>
+              {(result.predictions || []).length > 1 && (
+                <div className="scan-result-chat-predictions">
+                  <strong>{copy.predictions}</strong>
+                  <p>{result.predictions.map(({ name, score }) => `${name} (${score}%)`).join(' · ')}</p>
+                </div>
+              )}
+              <div className="scan-result-chat-safety">
+                <Icon name="info" size={14} />
+                <p>{copy.safety}</p>
+              </div>
+            </article>
+            {messages.map((message, index) => (
+              <div
+                className={`scan-followup-message${message.sender === 'user' ? ' is-user' : ''}`}
+                key={message.id || `${message.sender}-${index}`}
+              >
+                <p>{message.text}</p>
+                {message.isOffline && <small>{copy.followUpOffline}</small>}
+              </div>
+            ))}
+            {isBusy && <p className="scan-followup-thinking">{copy.followUpThinking}</p>}
+            <div ref={logEndRef} />
+          </div>
+
+          {error && <p className="scan-followup-error" role="alert">{error}</p>}
+          {error && question.trim() && (
+            <button
+              type="button"
+              className="scan-button scan-button-light"
+              onClick={sendFollowUpQuestion}
+              disabled={isBusy}
+            >
+              {copy.followUpRetry}
+            </button>
+          )}
+          {result.scanId && !isAuthenticated && (
+            <p className="scan-followup-error">
+              {copy.chatSignIn} <Link to="/auth">{copy.signIn}</Link>
+            </p>
+          )}
+          {result.scanId && isAuthenticated && !result.persisted && (
+            <p className="scan-followup-error" role="alert">{copy.chatNotSaved}</p>
+          )}
+          {result.scanId && isAuthenticated && result.persisted && !result.chatAvailable && (
+            <p className="scan-followup-error" role="alert">{copy.chatNeedsOwnedScan}</p>
+          )}
+          {saveStatus && (
+            <p
+              className={saveStatus === 'error' ? 'scan-followup-error' : 'scan-followup-saved'}
+              role={saveStatus === 'error' ? 'alert' : 'status'}
+            >
+              {saveStatus === 'saving'
+                ? copy.historySaving
+                : saveStatus === 'saved'
+                ? copy.historySaved
+                : copy.historySaveError}
+            </p>
+          )}
+          {result.archiveLoadError && <p className="scan-followup-error" role="alert">{copy.archiveWarning}</p>}
+
+          <form className="scan-followup-form" onSubmit={sendFollowUpQuestion}>
+            <textarea
+              aria-label={copy.followUpPlaceholder}
+              value={question}
+              onChange={(event) => setQuestion(event.target.value)}
+              placeholder={copy.followUpPlaceholder}
+              rows={2}
+              maxLength={500}
+              disabled={isBusy || !isAuthenticated || !result.scanId || !result.persisted || !result.chatAvailable}
+            />
+            <button type="submit" className="scan-button scan-button-green" disabled={isBusy || !question.trim() || !isAuthenticated || !result.scanId || !result.persisted || !result.chatAvailable}>
+              {copy.followUpSend}<Icon name="arrow" size={15} />
+            </button>
+            <Link
+              to="/assistant"
+              state={{ scanId: result.scanId, result }}
+              className="scan-button scan-button-purple scan-chat-mic-button"
+              aria-label={copy.askVoice}
+              title={copy.askVoice}
+            >
+              <Icon name="mic" size={16} />
+            </Link>
+          </form>
+        </section>
+      </section>
+    </>
+  )
 }
 
 export default function ResultPage() {
@@ -89,20 +449,27 @@ export default function ResultPage() {
 
   useEffect(() => {
     let active = true
-    if (location.state?.result) {
-      setResult(location.state.result)
+    const initialResult = location.state?.result
+    if (initialResult) {
+      setResult(initialResult)
       setLoading(false)
-      return
+      if (!id) {
+        return () => {
+          active = false
+          if (window.speechSynthesis) window.speechSynthesis.cancel()
+        }
+      }
+    } else {
+      setLoading(true)
     }
 
-    setLoading(true)
     fetchDiagnosisById(id)
       .then((found) => {
         if (!active) return
-        setResult(found || getLastResult())
+        setResult(found || initialResult || getLastResult())
       })
       .catch(() => {
-        if (active) setResult(getLastResult())
+        if (active) setResult(initialResult || getLastResult())
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -123,12 +490,11 @@ export default function ResultPage() {
     }
 
     const parts = [result.diseaseName]
-    if (result.status === 'uncertain') {
+    if (result.status === 'uncertain' || result.status === 'unsupported') {
       parts.push(copy.uncertainText)
     } else {
       if (result.symptoms) parts.push(`${copy.symptoms}: ${result.symptoms}`)
       if (result.culturalControl) parts.push(`${copy.careSteps}: ${result.culturalControl}`)
-      if (result.chemicalPrecautions) parts.push(`${copy.sprayGuide}: ${result.chemicalPrecautions}`)
     }
 
     const utterance = new SpeechSynthesisUtterance(parts.join('. '))
@@ -161,8 +527,25 @@ export default function ResultPage() {
     )
   }
 
-  const isUncertain = result.status === 'uncertain' || result.confidence < 65
+  const isUncertain = result.status === 'uncertain'
+    || result.status === 'unsupported'
+    || result.confidence < (result.confidenceThreshold ?? 65)
   const isHealthy = result.status === 'healthy' && !isUncertain
+
+  if (Array.isArray(result.conversation) || result.scanId) {
+    return (
+      <div className="sm-page">
+        <HistoryScanChat
+          key={result.id}
+          result={result}
+          copy={copy}
+          language={language}
+          isSpeaking={isSpeaking}
+          onToggleSpeak={toggleSpeak}
+        />
+      </div>
+    )
+  }
 
   return (
     <div className="sm-page">
@@ -196,6 +579,8 @@ export default function ResultPage() {
                 >
                   {isHealthy
                     ? copy.healthyBadge
+                    : result.status === 'unsupported'
+                    ? copy.unsupportedBadge
                     : isUncertain
                     ? copy.uncertainBadge
                     : copy.confirmedBadge}
@@ -253,7 +638,9 @@ export default function ResultPage() {
             <Icon name="alertTriangle" size={22} className="mt-0.5 shrink-0 text-[#8A510E]" />
             <div>
               <h2 className="text-base font-bold text-[#8A510E]">{copy.uncertainHeading}</h2>
-              <p className="mt-1.5 text-sm leading-relaxed text-[#26352B]">{copy.uncertainText}</p>
+              <p className="mt-1.5 text-sm leading-relaxed text-[#26352B]">
+                {result.status === 'unsupported' ? copy.unsupportedText : copy.uncertainText}
+              </p>
             </div>
           </div>
         </section>
@@ -289,19 +676,6 @@ export default function ResultPage() {
             </section>
           )}
 
-          {result.chemicalPrecautions && !isHealthy && (
-            <section className="sm-card md:col-span-2">
-              <h2 className="mb-2 flex items-center gap-2 text-base font-bold text-[#26352B]">
-                <Icon name="shieldCheck" size={18} className="text-[#246B3C]" />
-                <span>{copy.sprayGuide}</span>
-              </h2>
-              <p className="text-sm leading-relaxed text-[#26352B]">{result.chemicalPrecautions}</p>
-              <p className="mt-3 rounded-lg bg-[#FEF7EA] px-3 py-2 text-xs font-medium text-[#8A510E]">
-                {copy.sprayWarning}
-              </p>
-            </section>
-          )}
-
           {result.proTip && (
             <section className="sm-card-tinted md:col-span-2">
               <h2 className="mb-1.5 flex items-center gap-2 text-sm font-bold text-[#246B3C]">
@@ -312,6 +686,37 @@ export default function ResultPage() {
             </section>
           )}
         </div>
+      )}
+
+      {result.archiveLoadError && (
+        <p role="alert" className="rounded-xl border border-[#F2D7A0] bg-[#FEF7EA] px-4 py-3 text-sm text-[#8A510E]">
+          {copy.archiveWarning}
+        </p>
+      )}
+
+      {Array.isArray(result.conversation) && result.conversation.length > 0 && (
+        <section className="sm-card">
+          <h2 className="mb-3 text-base font-bold text-[#26352B]">{copy.chatHistory}</h2>
+          <div className="space-y-3">
+            {result.conversation.map((message, index) => (
+              <article
+                key={message.id || `${message.sender}-${index}`}
+                className={`rounded-xl px-4 py-3 ${
+                  message.sender === 'user'
+                    ? 'ml-6 bg-[#EEF5EF]'
+                    : 'mr-6 border border-[#DCE6DE] bg-white'
+                }`}
+              >
+                <strong className="text-xs text-[#56695D]">
+                  {message.sender === 'user' ? copy.farmer : copy.assistant}
+                </strong>
+                <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-[#26352B]">
+                  {message.text}
+                </p>
+              </article>
+            ))}
+          </div>
+        </section>
       )}
 
       {/* Bottom Navigation Actions */}

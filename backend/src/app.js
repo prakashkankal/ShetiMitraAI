@@ -22,7 +22,7 @@ app.use(
   cors({
     origin(origin, callback) {
       const allowedOrigins = new Set([
-        config.FRONTEND_URL,
+        ...config.FRONTEND_URLS,
         'http://localhost:5173',
         'http://127.0.0.1:5173',
       ])

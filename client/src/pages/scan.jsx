@@ -1,8 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 import { Icon } from '../components/Icons.jsx'
+import { useAuth } from '../context/AuthContext.jsx'
 import { useLanguage } from '../i18n.jsx'
-import { analyzeLeafImage } from '../services/detectionService.js'
+import { apiPostDetectionChat } from '../lib/api.js'
+import {
+  analyzeLeafImage,
+  saveScanArchive,
+  saveScanHistory,
+} from '../services/detectionService.js'
 import './dashboard.css'
 import './scan.css'
 
@@ -26,7 +32,7 @@ const mobileNavItems = [
   { key: 'profile', to: '/settings', icon: 'user' },
 ]
 
-const cropIds = ['tomato', 'potato', 'cotton', 'chilli', 'brinjal']
+const cropIds = ['tomato', 'potato', 'cotton']
 
 const sampleLeaves = [
   { id: 'tomato', crop: 'tomato', variant: 'tomato' },
@@ -63,11 +69,9 @@ const copyByLanguage = {
       tomato: 'Tomato',
       potato: 'Potato',
       cotton: 'Cotton',
-      chilli: 'Chilli',
-      brinjal: 'Brinjal',
     },
     uploadInstruction: 'Upload a clear photo of the affected leaf',
-    uploadGuidance: 'JPG, PNG - Max 5MB - Take in daylight for best result',
+    uploadGuidance: 'JPG, PNG, or WebP - Max 5MB - Take in daylight for best result',
     gallery: 'Upload from Gallery',
     takePhoto: 'Take Photo',
     samplePrompt: 'Or try a sample:',
@@ -78,22 +82,60 @@ const copyByLanguage = {
     analyzing: 'Analyzing...',
     loadingMessage: 'AI is scanning your leaf...',
     fileTooLarge: 'Photo is larger than 5 MB. Choose a smaller image.',
-    fileTypeError: 'Choose a JPG or PNG image.',
+    fileTypeError: 'Choose a JPEG, PNG, or WebP image.',
     noPhoto: 'Add a leaf photo to start your scan.',
     resultPlaceholder: 'Your AI result will appear here after analysis.',
     earlyBlight: 'Early Blight',
-    confidence: 'Confidence',
+    confidence: 'Model score (not calibrated)',
     symptom: 'Brown spots with yellow edges on lower leaves. Spreads in humid weather.',
     predictions: 'Top 3 Predictions',
     septoria: 'Septoria Leaf Spot',
     healthy: 'Healthy',
-    safety: 'AI is 86% confident. Expert verification recommended before spraying.',
+    safety: 'This is a model suggestion, not a confirmed diagnosis. The displayed score is not a calibrated probability; ask an agricultural expert to verify it.',
     advisory: 'View Full Advisory',
+    hideAdvisory: 'Hide Full Advisory',
+    advisoryTitle: 'Disease Advisory',
+    advisoryAssistant: 'ShetiMitra',
+    resultIntro: (name, score) => `The model suggests ${name}; its uncalibrated score is ${score}%.`,
+    uncertainIntro: (score) => `This result is uncertain (uncalibrated model score: ${score}%).`,
+    diseaseTitle: 'Disease',
+    solutionTitle: 'Solution',
+    effectTitle: 'Effect on the crop',
+    uncertainDisease: 'The image could not reliably confirm a specific disease.',
+    unsupportedResult: 'The model output does not identify a specific disease in the supported guide. This is not a diagnosis.',
+    sampleNoPrediction: 'The leaf illustration is only a visual sample. Upload or capture a real leaf photo to run the model.',
+    uncertainSolution: 'Retake a clear, close-up photo in daylight or consult a local agricultural officer. Avoid chemical sprays until the diagnosis is confirmed.',
+    uncertainEffect: 'The effect on the crop cannot be determined until the disease is confirmed.',
+    simpleSummary: 'What this means',
+    symptomsTitle: 'Symptoms to look for',
+    careSteps: 'How to care for your crop',
+    sprayGuide: 'Treatment & spray guidance',
+    sprayWarning: 'Always read the product label and check with your local Krishi Kendra before spraying.',
+    helpfulTip: 'Farmer tip',
+    noAdvisory: 'No advisory details are available for this result. Please consult a local agricultural expert.',
+    listenResult: 'Listen to result',
+    stopResultSpeech: 'Stop speaking',
     askVoice: 'Ask Voice Assistant',
-    scanAnother: 'Scan Another Leaf',
-    saveHistory: 'Save to History',
-    savedHistory: 'Saved to History',
-    saveToast: 'Saved to History',
+    followUpTitle: 'Ask about this result',
+    followUpDescription: 'Ask a follow-up question about the scanned leaf.',
+    followUpAnalyzeFirst: 'Analyze the leaf first. The diagnosis will appear here, then you can ask follow-up questions.',
+    followUpPlaceholder: 'Ask a question about this result...',
+    followUpSend: 'Send',
+    followUpThinking: 'Getting an answer...',
+    followUpWelcome: 'Ask what the disease means, how to care for the plant, or what to do next.',
+    followUpScanFirst: 'Scan a leaf first to ask questions about its result.',
+    followUpOffline: 'Using the offline farming guide; answers may be limited.',
+    followUpError: 'Could not get an answer. Please try again.',
+    followUpRetry: 'Retry',
+    askAboutDisease: 'Ask about this disease',
+    chatSignIn: 'Sign in to ask questions about this scan.',
+    chatNotSaved: 'This scan is not saved to your account, so its chat is unavailable.',
+    chatNeedsOwnedScan: 'This scan was not created under your account. Sign in and scan again to use disease chat.',
+    signIn: 'Sign in',
+    historySaving: 'Saving this scan and chat to History...',
+    historySaved: 'This scan and chat are saved in History.',
+    historySaveError: 'Could not save the image and chat to History. Please check browser storage and try again.',
+    changePhoto: 'Change Photo',
     advisoryToast: 'Opening Advisory...',
     cameraTitle: 'Take a Leaf Photo',
     cameraReady: 'Position one affected leaf in the frame.',
@@ -138,11 +180,9 @@ const copyByLanguage = {
       tomato: 'टमाटर',
       potato: 'आलू',
       cotton: 'कपास',
-      chilli: 'मिर्च',
-      brinjal: 'बैंगन',
     },
     uploadInstruction: 'प्रभावित पत्ती की साफ फोटो अपलोड करें',
-    uploadGuidance: 'JPG, PNG - अधिकतम 5MB - अच्छे नतीजे के लिए दिन में फोटो लें',
+    uploadGuidance: 'JPEG, PNG या WebP - अधिकतम 5MB - अच्छे नतीजे के लिए दिन में फोटो लें',
     gallery: 'गैलरी से अपलोड करें',
     takePhoto: 'फोटो लें',
     samplePrompt: 'या नमूना देखें:',
@@ -153,22 +193,60 @@ const copyByLanguage = {
     analyzing: 'जांच हो रही है...',
     loadingMessage: 'AI आपकी पत्ती की जांच कर रहा है...',
     fileTooLarge: 'फोटो 5 MB से बड़ी है। कृपया छोटी फोटो चुनें।',
-    fileTypeError: 'JPG या PNG फोटो चुनें।',
+    fileTypeError: 'JPEG, PNG या WebP फोटो चुनें।',
     noPhoto: 'जांच शुरू करने के लिए पत्ती की फोटो जोड़ें।',
     resultPlaceholder: 'जांच के बाद आपका AI परिणाम यहां दिखेगा।',
     earlyBlight: 'अर्ली ब्लाइट',
-    confidence: 'विश्वास',
+    confidence: 'मॉडल स्कोर (कैलिब्रेटेड नहीं)',
     symptom: 'निचली पत्तियों पर पीले किनारों वाले भूरे धब्बे। नमी वाले मौसम में फैलता है।',
     predictions: 'शीर्ष 3 अनुमान',
     septoria: 'सेप्टोरिया लीफ स्पॉट',
     healthy: 'स्वस्थ',
-    safety: 'AI का भरोसा 86% है। छिड़काव से पहले विशेषज्ञ से जांच कराएं।',
+    safety: 'यह मॉडल का सुझाव है, पक्का निदान नहीं। स्कोर कैलिब्रेटेड संभावना नहीं है; कृषि विशेषज्ञ से पुष्टि करें।',
     advisory: 'पूरी सलाह देखें',
+    hideAdvisory: 'सलाह छिपाएं',
+    advisoryTitle: 'रोग संबंधी सलाह',
+    advisoryAssistant: 'शेतीमित्र',
+    resultIntro: (name, score) => `मॉडल के अनुसार ${name} हो सकता है; इसका स्कोर ${score}% है, यह कैलिब्रेटेड संभावना नहीं है।`,
+    uncertainIntro: (score) => `यह परिणाम अनिश्चित है (मॉडल स्कोर ${score}%, कैलिब्रेटेड नहीं)।`,
+    diseaseTitle: 'रोग',
+    solutionTitle: 'समाधान',
+    effectTitle: 'फसल पर प्रभाव',
+    uncertainDisease: 'इस तस्वीर से किसी विशेष रोग की भरोसेमंद पहचान नहीं हो सकी।',
+    unsupportedResult: 'मॉडल का परिणाम समर्थित गाइड के किसी विशेष रोग की पहचान नहीं करता। यह निदान नहीं है।',
+    sampleNoPrediction: 'पत्ती का चित्र केवल उदाहरण है। मॉडल चलाने के लिए असली पत्ती की फोटो अपलोड या लें।',
+    uncertainSolution: 'दिन की रोशनी में पत्ती की साफ, नज़दीक से फोटो लें या स्थानीय कृषि अधिकारी से सलाह लें। रोग की पुष्टि होने तक रासायनिक छिड़काव न करें।',
+    uncertainEffect: 'रोग की पुष्टि होने तक फसल पर इसका प्रभाव बताना संभव नहीं है।',
+    simpleSummary: 'इसका मतलब',
+    symptomsTitle: 'ध्यान देने योग्य लक्षण',
+    careSteps: 'फसल की देखभाल',
+    sprayGuide: 'उपचार और छिड़काव की सलाह',
+    sprayWarning: 'छिड़काव से पहले उत्पाद का लेबल पढ़ें और स्थानीय कृषि केंद्र से सलाह लें।',
+    helpfulTip: 'किसान के लिए सुझाव',
+    noAdvisory: 'इस परिणाम के लिए सलाह उपलब्ध नहीं है। कृपया स्थानीय कृषि विशेषज्ञ से संपर्क करें।',
+    listenResult: 'परिणाम सुनें',
+    stopResultSpeech: 'आवाज रोकें',
     askVoice: 'वॉइस असिस्टेंट से पूछें',
-    scanAnother: 'दूसरी पत्ती जांचें',
-    saveHistory: 'इतिहास में सेव करें',
-    savedHistory: 'इतिहास में सेव हुआ',
-    saveToast: 'इतिहास में सेव हुआ',
+    followUpTitle: 'इस परिणाम के बारे में पूछें',
+    followUpDescription: 'जाँची गई पत्ती के बारे में आगे सवाल पूछें।',
+    followUpAnalyzeFirst: 'पहले पत्ती की जांच करें। रोग का परिणाम यहाँ दिखेगा, फिर आप आगे सवाल पूछ सकते हैं।',
+    followUpPlaceholder: 'इस परिणाम के बारे में सवाल लिखें...',
+    followUpSend: 'भेजें',
+    followUpThinking: 'जवाब तैयार हो रहा है...',
+    followUpWelcome: 'रोग का मतलब, पौधे की देखभाल या आगे क्या करना है—पूछें।',
+    followUpScanFirst: 'परिणाम के बारे में सवाल पूछने के लिए पहले पत्ती की जांच करें।',
+    followUpOffline: 'ऑफ़लाइन खेती गाइड से जवाब; जानकारी सीमित हो सकती है।',
+    followUpError: 'जवाब नहीं मिल सका। कृपया फिर से कोशिश करें।',
+    followUpRetry: 'फिर कोशिश करें',
+    askAboutDisease: 'इस बीमारी के बारे में पूछें',
+    chatSignIn: 'इस स्कैन के बारे में पूछने के लिए साइन इन करें।',
+    chatNotSaved: 'यह स्कैन आपके खाते में सहेजा नहीं गया है, इसलिए इसकी चैट उपलब्ध नहीं है।',
+    chatNeedsOwnedScan: 'यह स्कैन आपके खाते से नहीं बनाया गया था। बीमारी की चैट के लिए साइन इन करके फिर से स्कैन करें।',
+    signIn: 'साइन इन',
+    historySaving: 'यह जांच और चैट इतिहास में सहेजी जा रही है...',
+    historySaved: 'यह जांच और चैट इतिहास में सहेजी गई है।',
+    historySaveError: 'फोटो और चैट इतिहास में नहीं सहेजी जा सकी। ब्राउज़र स्टोरेज जांचें और फिर कोशिश करें।',
+    changePhoto: 'फोटो बदलें',
     advisoryToast: 'सलाह खोल रहे हैं...',
     cameraTitle: 'पत्ती की फोटो लें',
     cameraReady: 'फ्रेम में एक प्रभावित पत्ती रखें।',
@@ -213,11 +291,9 @@ const copyByLanguage = {
       tomato: 'टोमॅटो',
       potato: 'बटाटा',
       cotton: 'कापूस',
-      chilli: 'मिरची',
-      brinjal: 'वांगी',
     },
     uploadInstruction: 'प्रभावित पानाचा स्पष्ट फोटो अपलोड करा',
-    uploadGuidance: 'JPG, PNG - कमाल 5MB - चांगल्या निकालासाठी दिवसा फोटो घ्या',
+    uploadGuidance: 'JPEG, PNG किंवा WebP - कमाल 5MB - चांगल्या निकालासाठी दिवसा फोटो घ्या',
     gallery: 'गॅलरीतून अपलोड करा',
     takePhoto: 'फोटो काढा',
     samplePrompt: 'किंवा नमुना वापरा:',
@@ -228,22 +304,60 @@ const copyByLanguage = {
     analyzing: 'तपासणी सुरू आहे...',
     loadingMessage: 'AI तुमच्या पानाची तपासणी करत आहे...',
     fileTooLarge: 'फोटो 5 MB पेक्षा मोठा आहे. कृपया लहान फोटो निवडा.',
-    fileTypeError: 'JPG किंवा PNG फोटो निवडा.',
+    fileTypeError: 'JPEG, PNG किंवा WebP फोटो निवडा.',
     noPhoto: 'तपासणी सुरू करण्यासाठी पानाचा फोटो जोडा.',
     resultPlaceholder: 'तपासणीनंतर तुमचा AI निकाल येथे दिसेल.',
     earlyBlight: 'अर्ली ब्लाइट',
-    confidence: 'विश्वास',
+    confidence: 'मॉडेल गुण (कॅलिब्रेटेड नाहीत)',
     symptom: 'खालच्या पानांवर पिवळ्या कडा असलेले तपकिरी डाग. दमट हवेत पसरतो.',
     predictions: 'शीर्ष ३ अंदाज',
     septoria: 'सेप्टोरिया लीफ स्पॉट',
     healthy: 'निरोगी',
-    safety: 'AI ला 86% खात्री आहे. फवारणीपूर्वी तज्ज्ञांकडून खात्री करून घ्या.',
+    safety: 'हा मॉडेलचा अंदाज आहे, निश्चित निदान नाही. गुण कॅलिब्रेटेड शक्यता नाहीत; कृषी तज्ज्ञांकडून खात्री करा.',
     advisory: 'संपूर्ण सल्ला पाहा',
+    hideAdvisory: 'सल्ला लपवा',
+    advisoryTitle: 'रोगाबद्दल सल्ला',
+    advisoryAssistant: 'शेतीमित्र',
+    resultIntro: (name, score) => `मॉडेलनुसार ${name} असू शकतो; गुण ${score}% आहेत, ही कॅलिब्रेटेड शक्यता नाही.`,
+    uncertainIntro: (score) => `हा निकाल अनिश्चित आहे (मॉडेल गुण ${score}%, कॅलिब्रेटेड नाहीत).`,
+    diseaseTitle: 'रोग',
+    solutionTitle: 'उपाय',
+    effectTitle: 'पिकावर होणारा परिणाम',
+    uncertainDisease: 'या फोटोवरून विशिष्ट रोगाची खात्रीशीर ओळख होऊ शकली नाही.',
+    unsupportedResult: 'मॉडेलचा निकाल समर्थित मार्गदर्शकातील विशिष्ट रोग ओळखत नाही. हे निदान नाही.',
+    sampleNoPrediction: 'पानाचे चित्र फक्त दृश्य नमुना आहे. मॉडेल वापरण्यासाठी खऱ्या पानाचा फोटो अपलोड करा किंवा काढा.',
+    uncertainSolution: 'उजेडात पानाचा जवळून स्पष्ट फोटो पुन्हा घ्या किंवा स्थानिक कृषी अधिकाऱ्यांचा सल्ला घ्या. रोगाची खात्री होईपर्यंत रासायनिक फवारणी करू नका.',
+    uncertainEffect: 'रोगाची खात्री होईपर्यंत पिकावर होणारा परिणाम सांगता येत नाही.',
+    simpleSummary: 'याचा अर्थ',
+    symptomsTitle: 'लक्ष देण्यासारखी लक्षणे',
+    careSteps: 'पिकाची काळजी',
+    sprayGuide: 'उपचार व फवारणी मार्गदर्शन',
+    sprayWarning: 'फवारणीपूर्वी उत्पादनाचे लेबल वाचा आणि स्थानिक कृषी केंद्राचा सल्ला घ्या.',
+    helpfulTip: 'शेतकऱ्यांसाठी टिप',
+    noAdvisory: 'या निकालासाठी सल्ला उपलब्ध नाही. कृपया स्थानिक कृषी तज्ज्ञांचा सल्ला घ्या.',
+    listenResult: 'निकाल ऐका',
+    stopResultSpeech: 'आवाज थांबवा',
     askVoice: 'आवाज सहाय्यकाला विचारा',
-    scanAnother: 'दुसरे पान तपासा',
-    saveHistory: 'इतिहासात जतन करा',
-    savedHistory: 'इतिहासात जतन केले',
-    saveToast: 'इतिहासात जतन केले',
+    followUpTitle: 'या निकालाबद्दल विचारा',
+    followUpDescription: 'तपासलेल्या पानाबद्दल पुढील प्रश्न विचारा.',
+    followUpAnalyzeFirst: 'आधी पानाचे विश्लेषण करा. रोगाचा निकाल येथे दिसेल; त्यानंतर पुढील प्रश्न विचारा.',
+    followUpPlaceholder: 'या निकालाबद्दल प्रश्न लिहा...',
+    followUpSend: 'पाठवा',
+    followUpThinking: 'उत्तर शोधत आहे...',
+    followUpWelcome: 'रोगाचा अर्थ, झाडाची काळजी किंवा पुढे काय करावे हे विचारा.',
+    followUpScanFirst: 'निकालाबद्दल प्रश्न विचारण्यासाठी आधी पान तपासा.',
+    followUpOffline: 'ऑफलाइन शेती मार्गदर्शकाकडून उत्तर; माहिती मर्यादित असू शकते.',
+    followUpError: 'उत्तर मिळाले नाही. कृपया पुन्हा प्रयत्न करा.',
+    followUpRetry: 'पुन्हा प्रयत्न करा',
+    askAboutDisease: 'या रोगाबद्दल विचारा',
+    chatSignIn: 'या तपासणीबद्दल प्रश्न विचारण्यासाठी साइन इन करा.',
+    chatNotSaved: 'ही तपासणी तुमच्या खात्यात जतन नाही, त्यामुळे तिची चॅट उपलब्ध नाही.',
+    chatNeedsOwnedScan: 'ही तपासणी तुमच्या खात्यातून केलेली नाही. रोगावरील चॅटसाठी साइन इन करून पुन्हा तपासणी करा.',
+    signIn: 'साइन इन',
+    historySaving: 'ही तपासणी आणि चॅट इतिहासात जतन होत आहे...',
+    historySaved: 'ही तपासणी आणि चॅट इतिहासात जतन झाली आहे.',
+    historySaveError: 'फोटो आणि चॅट इतिहासात जतन झाले नाही. ब्राउझर स्टोरेज तपासून पुन्हा प्रयत्न करा.',
+    changePhoto: 'फोटो बदला',
     advisoryToast: 'सल्ला उघडत आहे...',
     cameraTitle: 'पानाचा फोटो काढा',
     cameraReady: 'फ्रेममध्ये एक प्रभावित पान ठेवा.',
@@ -300,8 +414,55 @@ function SampleLeaf({ variant, name, onSelect, selected }) {
   )
 }
 
+function getResultSections(result, copy) {
+  const isUncertain = result.status === 'uncertain'
+    || result.status === 'unsupported'
+    || (result.confidence ?? 0) < (result.confidenceThreshold ?? 65)
+  if (result.status === 'unsupported') {
+    return [
+      { title: copy.diseaseTitle, text: copy.unsupportedResult },
+      { title: copy.solutionTitle, text: copy.uncertainSolution },
+      { title: copy.effectTitle, text: copy.uncertainEffect },
+    ]
+  }
+  if (isUncertain) {
+    return [
+      {
+        title: copy.diseaseTitle,
+        text: `${copy.uncertainIntro(result.confidence ?? 0)} ${copy.uncertainDisease}`,
+      },
+      { title: copy.solutionTitle, text: copy.uncertainSolution },
+      { title: copy.effectTitle, text: copy.uncertainEffect },
+    ]
+  }
+
+  const solutionParts = [result.culturalControl, result.proTip].filter(Boolean)
+
+  return [
+    {
+      title: copy.diseaseTitle,
+      text: copy.resultIntro(result.diseaseName, result.confidence ?? 0),
+    },
+    {
+      title: copy.solutionTitle,
+      text: solutionParts.join(' ') || copy.noAdvisory,
+    },
+    {
+      title: copy.effectTitle,
+      text: result.symptoms || result.simpleSummary || copy.noAdvisory,
+    },
+  ]
+}
+
+function getResultMessage(result, copy) {
+  return getResultSections(result, copy)
+    .map(({ title, text }) => `${title}. ${text}`)
+    .join(' ')
+}
+
 export default function ScanPage() {
   const { language, setLanguage } = useLanguage()
+  const { isAuthenticated } = useAuth()
   const copy = copyByLanguage[language] || copyByLanguage.en
   const [selectedCrop, setSelectedCrop] = useState('tomato')
   const [selectedPhoto, setSelectedPhoto] = useState(null)
@@ -309,17 +470,23 @@ export default function ScanPage() {
   const [isDragging, setIsDragging] = useState(false)
   const [showResult, setShowResult] = useState(false)
   const [isAnalyzing, setIsAnalyzing] = useState(false)
+  const [isSpeaking, setIsSpeaking] = useState(false)
   const [analysisResult, setAnalysisResult] = useState(null)
   const [analysisError, setAnalysisError] = useState('')
+  const [followUpMessages, setFollowUpMessages] = useState([])
+  const [followUpQuestion, setFollowUpQuestion] = useState('')
+  const [followUpBusy, setFollowUpBusy] = useState(false)
+  const [followUpError, setFollowUpError] = useState('')
+  const [historySaveStatus, setHistorySaveStatus] = useState('')
   const [cameraOpen, setCameraOpen] = useState(false)
-  const [saved, setSaved] = useState(false)
-  const [toast, setToast] = useState('')
   const [languageMenuOpen, setLanguageMenuOpen] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const galleryInput = useRef(null)
   const cameraInput = useRef(null)
   const analysisTimer = useRef(null)
-  const toastTimer = useRef(null)
+  const followUpLogEndRef = useRef(null)
+  const followUpSessionRef = useRef(0)
+  const followUpMessageIdRef = useRef(0)
 
   useEffect(() => {
     if (!selectedPhoto?.objectUrl) return undefined
@@ -328,16 +495,125 @@ export default function ScanPage() {
 
   useEffect(() => () => {
     window.clearTimeout(analysisTimer.current)
-    window.clearTimeout(toastTimer.current)
   }, [])
 
-  const showToast = (message) => {
-    window.clearTimeout(toastTimer.current)
-    setToast(message)
-    toastTimer.current = window.setTimeout(() => setToast(''), 2000)
+  useEffect(() => {
+    followUpLogEndRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' })
+  }, [followUpMessages, followUpBusy])
+
+  const isUncertainResult =
+    analysisResult?.status === 'uncertain'
+    || analysisResult?.status === 'unsupported'
+    || (analysisResult?.confidence ?? 0) < (analysisResult?.confidenceThreshold ?? 65)
+
+  const speakResult = useCallback((result) => {
+    if (typeof window === 'undefined' || !window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') {
+      return
+    }
+
+    let speechRate = 'normal'
+    try {
+      speechRate = window.localStorage.getItem('shetimitra-speech-rate') || 'normal'
+    } catch {
+      speechRate = 'normal'
+    }
+
+    const utterance = new SpeechSynthesisUtterance(getResultMessage(result, copy))
+    utterance.lang = language === 'mr' ? 'mr-IN' : language === 'hi' ? 'hi-IN' : 'en-IN'
+    utterance.rate = speechRate === 'slow' ? 0.8 : speechRate === 'fast' ? 1.15 : 0.95
+    utterance.onstart = () => setIsSpeaking(true)
+    utterance.onend = () => setIsSpeaking(false)
+    utterance.onerror = () => setIsSpeaking(false)
+
+    window.speechSynthesis.cancel()
+    window.speechSynthesis.speak(utterance)
+  }, [copy, language])
+
+  useEffect(() => {
+    if (!showResult || !analysisResult) return undefined
+    speakResult(analysisResult)
+    return () => window.speechSynthesis?.cancel()
+  }, [analysisResult, showResult, speakResult])
+
+  const toggleResultSpeech = () => {
+    if (!window.speechSynthesis || !analysisResult) return
+    if (isSpeaking || window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+      window.speechSynthesis.cancel()
+      setIsSpeaking(false)
+      return
+    }
+    speakResult(analysisResult)
+  }
+
+  const resetFollowUpChat = () => {
+    followUpSessionRef.current += 1
+    setFollowUpMessages([])
+    setFollowUpQuestion('')
+    setFollowUpBusy(false)
+    setFollowUpError('')
+    setHistorySaveStatus('')
+  }
+
+  const persistScanHistory = async (record, options) => {
+    setHistorySaveStatus('saving')
+    try {
+      await saveScanHistory(record, options)
+      setHistorySaveStatus('saved')
+    } catch {
+      setHistorySaveStatus('error')
+    }
+  }
+
+  const persistScanArchive = async (record, options) => {
+    setHistorySaveStatus('saving')
+    try {
+      await saveScanArchive(record, options)
+      setHistorySaveStatus('saved')
+    } catch {
+      setHistorySaveStatus('error')
+    }
+  }
+
+  const sendFollowUpQuestion = async (event) => {
+    event?.preventDefault()
+    const question = followUpQuestion.trim()
+    if (!analysisResult || !question || followUpBusy) return
+    if (!isAuthenticated) {
+      setFollowUpError(copy.chatSignIn)
+      return
+    }
+    if (!analysisResult.scanId || !analysisResult.persisted || !analysisResult.chatAvailable) {
+      setFollowUpError(analysisResult.persisted ? copy.chatNeedsOwnedScan : copy.chatNotSaved)
+      return
+    }
+
+    const sessionId = followUpSessionRef.current
+    setFollowUpError('')
+    setFollowUpBusy(true)
+
+    try {
+      const response = await apiPostDetectionChat(analysisResult.scanId, question, language)
+      if (sessionId !== followUpSessionRef.current) return
+      const completedConversation = (response?.data?.messages || []).map((message) => ({
+        id: message._id || `${message.sender}-${++followUpMessageIdRef.current}`,
+        sender: message.sender,
+        text: message.text,
+      }))
+      if (!response?.data?.reply) throw new Error(copy.followUpError)
+      setFollowUpMessages(completedConversation)
+      setFollowUpQuestion('')
+      await persistScanArchive(analysisResult, { conversation: completedConversation })
+    } catch (error) {
+      if (sessionId === followUpSessionRef.current) {
+        setFollowUpError(error.message || copy.followUpError)
+      }
+    } finally {
+      if (sessionId === followUpSessionRef.current) setFollowUpBusy(false)
+    }
   }
 
   const choosePhoto = (photo) => {
+    resetFollowUpChat()
     window.clearTimeout(analysisTimer.current)
     setIsAnalyzing(false)
     setSelectedPhoto(photo)
@@ -345,7 +621,6 @@ export default function ScanPage() {
     setAnalysisError('')
     setAnalysisResult(null)
     setShowResult(false)
-    setSaved(false)
   }
 
   const applyFile = (file) => {
@@ -355,7 +630,7 @@ export default function ScanPage() {
       setFileError(copy.fileTooLarge)
       return
     }
-    if (file.type !== 'image/jpeg' && file.type !== 'image/png') {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
       setFileError(copy.fileTypeError)
       return
     }
@@ -382,18 +657,19 @@ export default function ScanPage() {
   }
 
   const removePhoto = () => {
+    resetFollowUpChat()
     window.clearTimeout(analysisTimer.current)
     setSelectedPhoto(null)
     setIsAnalyzing(false)
     setAnalysisError('')
     setAnalysisResult(null)
     setShowResult(false)
-    setSaved(false)
     setFileError('')
   }
 
   const startAnalysis = async () => {
     if (!selectedPhoto || isAnalyzing) return
+    resetFollowUpChat()
     window.clearTimeout(analysisTimer.current)
     setIsAnalyzing(true)
     setShowResult(false)
@@ -402,21 +678,7 @@ export default function ScanPage() {
 
     if (!selectedPhoto.file) {
       setIsAnalyzing(false)
-      setAnalysisResult({
-        cropType: `${selectedCrop[0].toUpperCase()}${selectedCrop.slice(1)}`,
-        diseaseName: copy.earlyBlight,
-        confidence: 86,
-        status: 'high',
-        simpleSummary: copy.symptom,
-        symptoms: copy.symptom,
-        predictions: [
-          { name: copy.earlyBlight, score: 86 },
-          { name: copy.septoria, score: 9 },
-          { name: copy.healthy, score: 5 },
-        ],
-        isMockData: true,
-      })
-      setShowResult(true)
+      setAnalysisError(copy.sampleNoPrediction)
       return
     }
 
@@ -429,6 +691,7 @@ export default function ScanPage() {
       })
       setAnalysisResult(result)
       setShowResult(true)
+      await persistScanHistory(result, { imageFile: selectedPhoto.file })
     } catch (error) {
       setAnalysisError(error.message || copy.resultPlaceholder)
     } finally {
@@ -440,22 +703,6 @@ export default function ScanPage() {
     event.preventDefault()
     setIsDragging(false)
     applyFile(event.dataTransfer.files?.[0])
-  }
-
-  const captureSample = () => {
-    const sample = sampleLeaves[0]
-    setSelectedCrop(sample.crop)
-    choosePhoto({
-      name: 'camera-leaf-photo.jpg',
-      variant: sample.variant,
-      sample: true,
-    })
-    setCameraOpen(false)
-  }
-
-  const clearAndScanAgain = () => {
-    removePhoto()
-    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   const selectLanguage = (nextLanguage) => {
@@ -573,7 +820,7 @@ export default function ScanPage() {
         </div>
       </header>
 
-      <div className="dashboard-content scan-content">
+      <div className={`dashboard-content scan-content${selectedPhoto ? ' has-scan-photo' : ''}`}>
         <main className="dashboard-main-column scan-main-column">
           <header className="scan-page-heading">
             <div className="scan-title-icon"><Icon name="scan" size={19} /></div>
@@ -602,7 +849,7 @@ export default function ScanPage() {
                     setAnalysisError('')
                     setAnalysisResult(null)
                     setShowResult(false)
-                    setSaved(false)
+                    resetFollowUpChat()
                   }}
                 >
                   <Icon name="sprout" size={15} />
@@ -621,7 +868,7 @@ export default function ScanPage() {
             <input
               ref={galleryInput}
               type="file"
-              accept="image/jpeg,image/png"
+              accept="image/jpeg,image/png,image/webp"
               hidden
               onChange={handleFileChange}
             />
@@ -728,9 +975,9 @@ export default function ScanPage() {
               <h2 id="scan-step-result-title">{copy.stepResult}</h2>
             </div>
 
-            {showResult && selectedPhoto ? (
+            {selectedPhoto ? (
               <div className="scan-result-content">
-                <div className="scan-result-main">
+                <div className="scan-result-photo-column">
                   <div className="scan-result-image">
                     {selectedPhoto.sample ? (
                       <LeafArtwork variant={selectedPhoto.variant} />
@@ -738,68 +985,173 @@ export default function ScanPage() {
                       <img src={selectedPhoto.src} alt={copy.photoName} />
                     )}
                   </div>
-                  <div className="scan-diagnosis">
-                    <div className="scan-diagnosis-topline">
-                      <span className="scan-disease-badge"><Icon name="leaf" size={14} />{analysisResult?.diseaseName || copy.resultPlaceholder}</span>
-                      <div className="scan-confidence">
-                        <span>{copy.confidence}</span>
-                        <strong>{analysisResult?.confidence ?? 0}%</strong>
-                      </div>
-                    </div>
-                    <div className="scan-confidence-track"><span style={{ width: `${analysisResult?.confidence ?? 0}%` }} /></div>
-                    <p className="scan-symptom-text">{analysisResult?.symptoms || analysisResult?.simpleSummary || copy.resultPlaceholder}</p>
+                  <div className="scan-result-photo-actions">
+                    <button
+                      type="button"
+                      className="scan-button scan-button-light"
+                      onClick={() => galleryInput.current?.click()}
+                    >
+                      <Icon name="upload" size={15} />{copy.changePhoto}
+                    </button>
+                    {!showResult && (
+                      <>
+                        <button
+                          type="button"
+                          className="scan-button scan-button-green"
+                          onClick={startAnalysis}
+                          disabled={isAnalyzing}
+                        >
+                          <Icon name="scan" size={15} />
+                          {isAnalyzing ? copy.analyzing : copy.analyze}
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
 
-                <div className="scan-predictions">
-                  <h3>{copy.predictions}</h3>
-                  {(analysisResult?.predictions || []).map((prediction, index) => (
-                    <div className="scan-prediction-row" key={`${prediction.name}-${index}`}>
-                      <div className="scan-prediction-label">
-                        <span>{prediction.name}</span>
-                        <strong>{prediction.score}%</strong>
-                      </div>
-                      <div className={`scan-prediction-track prediction-${index === 0 ? 'green' : 'amber'}`}>
-                        <span style={{ width: `${prediction.score}%` }} />
+                <section className="scan-result-chat-panel" aria-label={copy.followUpTitle}>
+                  <div className="scan-result-chat-header">
+                    <div className="scan-result-chat-heading">
+                      <span className="dashboard-panel-icon"><Icon name="sparkles" size={16} /></span>
+                      <div>
+                        <h3>{copy.followUpTitle}</h3>
+                        <p>
+                          {analysisResult
+                            ? `${analysisResult.diseaseName} · ${copy.confidence}: ${analysisResult.confidence ?? 0}%`
+                            : copy.followUpAnalyzeFirst}
+                        </p>
                       </div>
                     </div>
-                  ))}
-                </div>
-
-                <div className="scan-safety-note">
-                  <Icon name="info" size={17} />
-                  <p>{copy.safety}</p>
-                </div>
-
-                <div className="scan-result-actions">
-                  <Link
-                    to="/result"
-                    state={{ result: analysisResult }}
-                    className="scan-button scan-button-green"
-                  >
-                    {copy.advisory}<Icon name="arrow" size={14} />
-                  </Link>
-                  <Link to="/assistant" className="scan-button scan-button-purple">
-                    <Icon name="mic" size={15} />{copy.askVoice}
-                  </Link>
-                </div>
-
-                <div className="scan-result-secondary-actions">
-                  <button type="button" className="scan-button scan-button-light" onClick={clearAndScanAgain}>
-                    <Icon name="refresh" size={15} />{copy.scanAnother}
-                  </button>
-                  <button
-                    type="button"
-                    className={`scan-button scan-button-light${saved ? ' is-saved' : ''}`}
-                    onClick={() => {
-                      setSaved(true)
-                      showToast(copy.saveToast)
-                    }}
-                  >
-                    <Icon name={saved ? 'check' : 'history'} size={15} />
-                    {saved ? copy.savedHistory : copy.saveHistory}
-                  </button>
-                </div>
+                    {showResult && window.speechSynthesis && (
+                      <button
+                        type="button"
+                        className="scan-button scan-button-light scan-chat-listen-button"
+                        onClick={toggleResultSpeech}
+                      >
+                        <Icon name={isSpeaking ? 'pause' : 'volume'} size={15} />
+                        {isSpeaking ? copy.stopResultSpeech : copy.listenResult}
+                      </button>
+                    )}
+                    {showResult && analysisResult && (
+                      <Link
+                        to={`/result/${analysisResult.scanId || analysisResult.id}`}
+                        state={{ result: analysisResult }}
+                        className="scan-button scan-button-green"
+                      >
+                        {copy.askAboutDisease}
+                      </Link>
+                    )}
+                  </div>
+                  <div className="scan-followup-log scan-result-chat-log" role="log" aria-live="polite">
+                    {analysisResult ? (
+                      <article className={`scan-followup-message scan-result-diagnosis${isUncertainResult ? ' is-uncertain' : ''}`}>
+                        <strong>{copy.advisoryAssistant}</strong>
+                        <div className="scan-advisory-sections">
+                          {getResultSections(analysisResult, copy).map((section) => (
+                            <div className="scan-advisory-section" key={section.title}>
+                              <strong>{section.title}</strong>
+                              <p>{section.text}</p>
+                            </div>
+                          ))}
+                        </div>
+                        {(analysisResult?.predictions || []).length > 1 && (
+                          <div className="scan-result-chat-predictions">
+                            <strong>{copy.predictions}</strong>
+                            <p>
+                              {analysisResult.predictions
+                                .map((prediction) => `${prediction.name} (${prediction.score}%)`)
+                                .join(' · ')}
+                            </p>
+                          </div>
+                        )}
+                        <div className="scan-result-chat-safety">
+                          <Icon name="info" size={14} />
+                          <p>{copy.safety}</p>
+                        </div>
+                      </article>
+                    ) : (
+                      <p className="scan-followup-empty">{copy.followUpAnalyzeFirst}</p>
+                    )}
+                    {followUpMessages.map((message) => (
+                      <div
+                        className={`scan-followup-message${message.sender === 'user' ? ' is-user' : ''}`}
+                        key={message.id}
+                      >
+                        <p>{message.text}</p>
+                        {message.isOffline && <small>{copy.followUpOffline}</small>}
+                      </div>
+                    ))}
+                    {followUpBusy && <p className="scan-followup-thinking">{copy.followUpThinking}</p>}
+                    <div ref={followUpLogEndRef} />
+                  </div>
+                  {followUpError && <p className="scan-followup-error" role="alert">{followUpError}</p>}
+                  {followUpError && followUpQuestion.trim() && (
+                    <button
+                      type="button"
+                      className="scan-button scan-button-light"
+                      onClick={sendFollowUpQuestion}
+                      disabled={followUpBusy}
+                    >
+                      {copy.followUpRetry}
+                    </button>
+                  )}
+                  {analysisResult && !isAuthenticated && (
+                    <p className="scan-followup-error">
+                      {copy.chatSignIn} <Link to="/auth">{copy.signIn}</Link>
+                    </p>
+                  )}
+                  {analysisResult && isAuthenticated && !analysisResult.persisted && (
+                    <p className="scan-followup-error" role="alert">{copy.chatNotSaved}</p>
+                  )}
+                  {analysisResult && isAuthenticated && analysisResult.persisted && !analysisResult.chatAvailable && (
+                    <p className="scan-followup-error" role="alert">{copy.chatNeedsOwnedScan}</p>
+                  )}
+                  {historySaveStatus && (
+                    <p
+                      className={historySaveStatus === 'error' ? 'scan-followup-error' : 'scan-followup-saved'}
+                      role={historySaveStatus === 'error' ? 'alert' : 'status'}
+                    >
+                      {historySaveStatus === 'saving'
+                        ? copy.historySaving
+                        : historySaveStatus === 'saved'
+                        ? copy.historySaved
+                        : copy.historySaveError}
+                    </p>
+                  )}
+                  {(fileError || analysisError) && (
+                    <p className="scan-followup-error" role="alert">{fileError || analysisError}</p>
+                  )}
+                  <form className="scan-followup-form" onSubmit={sendFollowUpQuestion}>
+                    <textarea
+                      aria-label={copy.followUpPlaceholder}
+                      value={followUpQuestion}
+                      onChange={(event) => setFollowUpQuestion(event.target.value)}
+                      placeholder={copy.followUpPlaceholder}
+                      rows={2}
+                      maxLength={500}
+                      disabled={!analysisResult || isAnalyzing || followUpBusy || !isAuthenticated || !analysisResult.persisted || !analysisResult.chatAvailable}
+                    />
+                    <button
+                      type="submit"
+                      className="scan-button scan-button-green"
+                      disabled={!analysisResult || isAnalyzing || followUpBusy || !followUpQuestion.trim() || !isAuthenticated || !analysisResult.persisted || !analysisResult.chatAvailable}
+                    >
+                      {copy.followUpSend}<Icon name="arrow" size={15} />
+                    </button>
+                    <Link
+                      to="/assistant"
+                      state={{
+                        scanId: analysisResult?.scanId,
+                        result: analysisResult,
+                      }}
+                      className="scan-button scan-button-purple scan-chat-mic-button"
+                      aria-label={copy.askVoice}
+                      title={copy.askVoice}
+                    >
+                      <Icon name="mic" size={16} />
+                    </Link>
+                  </form>
+                </section>
               </div>
             ) : (
               <div className="scan-result-empty">
@@ -877,7 +1229,14 @@ export default function ScanPage() {
               <LeafArtwork variant="tomato" />
               <span><Icon name="scan" size={16} />{copy.cameraPreview}</span>
             </div>
-            <button type="button" className="scan-button scan-button-green scan-capture-button" onClick={captureSample}>
+            <button
+              type="button"
+              className="scan-button scan-button-green scan-capture-button"
+              onClick={() => {
+                setCameraOpen(false)
+                cameraInput.current?.click()
+              }}
+            >
               <Icon name="camera" size={17} />{copy.cameraCapture}
             </button>
             <button
@@ -904,7 +1263,6 @@ export default function ScanPage() {
         </div>
       )}
 
-      {toast && <div className="dashboard-toast" role="status">{toast}</div>}
     </div>
   )
 }

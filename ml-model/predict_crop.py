@@ -32,7 +32,12 @@ def load_crop_model(crop: str, checkpoint_path: Path, device: str | None = None)
 
 
 @torch.no_grad()
-def predict_crop_image(image_path: Path, crop: str, checkpoint_path: Path) -> dict:
+def predict_crop_image(
+    image_path: Path,
+    crop: str,
+    checkpoint_path: Path,
+    uncertain_threshold_pct: float = UNCERTAIN_THRESHOLD_PCT,
+) -> dict:
     model, class_names, transform, device = load_crop_model(crop, checkpoint_path)
     with Image.open(image_path) as im:
         tensor = transform(im.convert("RGB")).unsqueeze(0).to(device)
@@ -42,7 +47,7 @@ def predict_crop_image(image_path: Path, crop: str, checkpoint_path: Path) -> di
                    for prob, idx in zip(top_probs, top_indices)]
     top = predictions[0]
     lower_name = top["name"].lower()
-    status = "uncertain" if top["score"] < UNCERTAIN_THRESHOLD_PCT else (
+    status = "uncertain" if top["score"] < uncertain_threshold_pct else (
         "healthy" if "healthy" in lower_name or "fresh" in lower_name else "high"
     )
     return {"cropType": crop.title(), "diseaseName": top["name"],
@@ -54,5 +59,13 @@ if __name__ == "__main__":
     parser.add_argument("image", type=Path)
     parser.add_argument("--crop", required=True)
     parser.add_argument("--checkpoint", type=Path, required=True)
+    parser.add_argument("--uncertain-threshold", type=float, default=UNCERTAIN_THRESHOLD_PCT)
     args = parser.parse_args()
-    print(json.dumps(predict_crop_image(args.image, args.crop, args.checkpoint), indent=2))
+    if not 0 <= args.uncertain_threshold <= 100:
+        parser.error("--uncertain-threshold must be between 0 and 100")
+    print(json.dumps(predict_crop_image(
+        args.image,
+        args.crop,
+        args.checkpoint,
+        args.uncertain_threshold,
+    ), indent=2))

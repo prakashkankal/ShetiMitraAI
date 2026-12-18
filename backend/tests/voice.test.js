@@ -1,5 +1,10 @@
 import request from 'supertest'
-import app from '../src/app.js'
+
+process.env.GEMINI_API_KEY = ''
+process.env.AI_API_KEY = ''
+process.env.AI_PROVIDER = 'offline'
+
+const { default: app } = await import('../src/app.js')
 
 describe('Voice Assistant Module API', () => {
   it('GET /api/v1/voice/health returns service status and supported languages', async () => {
@@ -10,6 +15,18 @@ describe('Voice Assistant Module API', () => {
     expect(res.body.data.supported_languages).toHaveProperty('mr')
     expect(res.body.data.supported_languages).toHaveProperty('hi')
     expect(res.body.data.supported_languages).toHaveProperty('en')
+    expect(res.body.data.speech_configured).toBe(false)
+  })
+
+  it('does not substitute canned text or silent audio for server-side speech processing', async () => {
+    const res = await request(app)
+      .post('/api/v1/voice')
+      .attach('audio', Buffer.from('audio bytes'), 'question.webm')
+      .field('language', 'en')
+
+    expect(res.status).toBe(501)
+    expect(res.body.code).toBe('VOICE_TRANSCRIPTION_UNAVAILABLE')
+    expect(res.body.success).toBe(false)
   })
 
   it('POST /api/v1/voice/chat generates agricultural guidance in Marathi', async () => {
@@ -152,7 +169,9 @@ describe('Voice Assistant Module API', () => {
     expect(prevention.body.data.assistant_reply).toContain('Prevention:')
     expect(prevention.body.data.assistant_reply).toContain('crop rotation')
     expect(treatment.body.data.assistant_reply).toContain('Treatment & Remedies:')
-    expect(treatment.body.data.assistant_reply).toContain('Mancozeb 75% WP')
+    expect(treatment.body.data.assistant_reply).toContain('cannot recommend a pesticide or dose')
+    expect(treatment.body.data.assistant_reply).not.toContain('Mancozeb')
+    expect(treatment.body.data.assistant_reply).not.toMatch(/\d+\s*(g|ml)\/L/i)
 
     expect(
       new Set([
@@ -272,7 +291,8 @@ describe('Voice Assistant Module API', () => {
 
     expect(mrPotatoBlight.body.data.assistant_reply).toContain('बटाटा')
     expect(mosaic.body.data.assistant_reply).toContain('Tomato Mosaic Virus')
-    expect(mites.body.data.assistant_reply).toContain('Neem oil')
+    expect(mites.body.data.assistant_reply).toContain('cannot recommend a pesticide or dose')
+    expect(mites.body.data.assistant_reply).not.toContain('Neem oil')
   })
 
   it('GET /api/health compatibility route functions correctly', async () => {

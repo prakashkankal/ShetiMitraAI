@@ -6,6 +6,7 @@ import {
   analyzeLeafImage,
   fetchSampleLeafCases,
   saveLastResult,
+  saveScanHistory,
 } from '../services/detectionService.js'
 
 const CROPS = [
@@ -211,7 +212,8 @@ export default function ScanPage() {
         language,
         previewUrl,
       })
-      navigate(`/result/${result.id}`, { state: { result } })
+      const savedResult = await saveScanHistory(result, { imageFile })
+      navigate(`/result/${savedResult.id}`, { state: { result: savedResult } })
     } catch (err) {
       setErrorMessage(err.message || 'Unable to reach disease detection service.')
     } finally {

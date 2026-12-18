@@ -68,9 +68,10 @@ const INTENT_MARKERS = {
   ],
   treatment: [
     'treatment', 'treat', 'remedy', 'remedies', 'cure', 'medicine', 'spray', 'sprays',
-    'fungicide', 'pesticide', 'bactericide', 'miticide', 'control', 'fix',
+    'fungicide', 'pesticide', 'bactericide', 'miticide', 'control', 'fix', 'dose', 'dosage',
+    'per litre', 'per liter', 'g/l', 'ml/l',
     'उपाय', 'उपचार', 'औषध', 'फवारणी', 'नियंत्रण', 'इलाज',
-    'उपाय', 'उपचार', 'इलाज', 'दवा', 'दवाई', 'छिड़काव', 'स्प्रे', 'नियंत्रण',
+    'उपाय', 'उपचार', 'इलाज', 'दवा', 'दवाई', 'छिड़काव', 'स्प्रे', 'नियंत्रण', 'खुराक', 'मात्रा',
   ],
 }
 
@@ -1636,15 +1637,23 @@ export function formatDiseaseReply(entry, intent = 'management', language = 'en'
   const sci = entry.scientificName ? ` (${entry.scientificName})` : ''
   const header = INTENT_HEADERS[intent]?.[lang] || INTENT_HEADERS.management.en
 
-  if (intent === 'symptoms' || intent === 'causes' || intent === 'prevention' || intent === 'treatment') {
+  if (intent === 'treatment') {
+    const safeTreatment = {
+      en: 'I cannot recommend a pesticide or dose from this guide. Confirm the diagnosis with a local agricultural adviser and follow only current local product-label directions.',
+      mr: 'या मार्गदर्शकावरून कीटकनाशक किंवा मात्रा सुचवता येत नाही. स्थानिक कृषी तज्ज्ञांकडून निदानाची खात्री करा आणि सध्याच्या उत्पादनाच्या लेबलावरील सूचनांचे पालन करा.',
+      hi: 'इस गाइड से कीटनाशक या मात्रा की सलाह नहीं दी जा सकती। स्थानीय कृषि सलाहकार से निदान की पुष्टि करें और उत्पाद के वर्तमान लेबल का पालन करें।',
+    }[lang]
+    return `${title}${sci} — ${header}: ${safeTreatment}`
+  }
+
+  if (intent === 'symptoms' || intent === 'causes' || intent === 'prevention') {
     const body = entry.sections[intent]?.[lang] || entry.sections[intent]?.en
     return `${title}${sci} — ${header}: ${body}`
   }
 
   const s = entry.sections.symptoms[lang] || entry.sections.symptoms.en
   const p = entry.sections.prevention[lang] || entry.sections.prevention.en
-  const t = entry.sections.treatment[lang] || entry.sections.treatment.en
-  return `${title}${sci} — ${header}:\n• ${INTENT_HEADERS.symptoms[lang]}: ${s}\n• ${INTENT_HEADERS.prevention[lang]}: ${p}\n• ${INTENT_HEADERS.treatment[lang]}: ${t}`
+  return `${title}${sci} — ${header}:\n• ${INTENT_HEADERS.symptoms[lang]}: ${s}\n• ${INTENT_HEADERS.prevention[lang]}: ${p}`
 }
 
 export function buildAmbiguousCropReply(group, intent, language = 'en') {

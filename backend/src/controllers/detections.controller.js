@@ -6,6 +6,11 @@ import { asyncHandler } from '../utils/asyncHandler.js'
 import { createDetectionSchema } from '../validators/detection.validator.js'
 import { uploadImage, deleteImage } from '../services/storage.service.js'
 import { analyseLeafImage } from '../services/inference.service.js'
+import { config } from '../config/env.js'
+
+function withoutChemicalInstructions(detection) {
+  return { ...detection, chemicalPrecautions: '' }
+}
 
 export const createDetection = asyncHandler(async (req, res) => {
   const parsed = createDetectionSchema.safeParse(req.body)
@@ -14,64 +19,61 @@ export const createDetection = asyncHandler(async (req, res) => {
   }
 
   const { cropType, selectedLanguage = 'en' } = parsed.data
-  let imageUrl = null
-  let imageThumbnailUrl = null
-  let cloudinaryPublicId = null
-
-  // Upload image if provided
-  if (req.file) {
-    const uploadResult = await uploadImage(req.file.buffer)
-    imageUrl = uploadResult.url
-    imageThumbnailUrl = uploadResult.thumbnailUrl
-    cloudinaryPublicId = uploadResult.publicId
-  }
-
-  // Run AI inference
-  let detectionData
-  if (req.file) {
-    const inference = await analyseLeafImage(req.file.buffer, cropType)
-    if (inference.available && inference.result) {
-      detectionData = inference.result
-    } else {
-      return res.status(503).json(new ApiResponse(503, 'AI inference not available', {
-        available: false,
-        reason: inference.reason || 'AI_UNAVAILABLE',
-        message: 'The AI disease detection model is not configured on this server. Please set AI_API_KEY to enable real inference.',
-      }))
-    }
-  } else {
+  if (!req.file) {
     throw new ApiError(400, 'Image file is required for disease detection', 'IMAGE_REQUIRED')
   }
 
+  const inference = await analyseLeafImage(req.file.buffer, cropType, selectedLanguage, req.file.mimetype)
+  if (!inference.available || !inference.result) {
+    return res.status(503).json(new ApiResponse(503, 'Disease inference is unavailable', {
+      available: false,
+      reason: inference.reason || 'INFERENCE_UNAVAILABLE',
+      message: 'The image was not saved as a diagnosis because no prediction service is available. Please retry later.',
+    }))
+  }
+  const detectionData = inference.result
+
+  const uploadResult = await uploadImage(req.file.buffer)
   const payload = {
     userId: req.user?._id || null,
     cropType,
-    imageUrl,
-    imageThumbnailUrl,
-    cloudinaryPublicId,
+    imageUrl: uploadResult.url,
+    imageThumbnailUrl: uploadResult.thumbnailUrl,
+    cloudinaryPublicId: uploadResult.publicId,
     selectedLanguage,
-    modelVersion: ['tomato', 'potato', 'cotton'].includes(cropType.toLowerCase())
-      ? `mobilenet_v3_large-${cropType.toLowerCase()}`
-      : 'gemini-vision-1.0',
+    modelVersion: detectionData.modelSource === 'gemini-vision'
+      ? `gemini-vision-${config.GEMINI_MODEL}`
+      : detectionData.modelSource === 'mobilenet-v3'
+        ? `mobilenet_v3_large-${cropType.toLowerCase()}`
+        : detectionData.modelSource || 'unsupported',
     ...detectionData,
   }
 
-  const detection =
-    mongoose.connection.readyState === 1
-      ? await Detection.create(payload)
-      : {
-          _id: new mongoose.Types.ObjectId().toString(),
-          ...payload,
-          createdAt: new Date().toISOString(),
-          persisted: false,
-        }
+  const persisted = mongoose.connection.readyState === 1
+  const detection = persisted
+    ? await Detection.create(payload)
+    : {
+        _id: new mongoose.Types.ObjectId().toString(),
+        ...payload,
+        createdAt: new Date().toISOString(),
+      }
 
-  return res.status(201).json(new ApiResponse(201, 'Detection complete', detection))
+  const data = persisted && typeof detection.toObject === 'function' ? detection.toObject() : detection
+  return res.status(201).json(new ApiResponse(201, 'Detection complete', {
+    ...withoutChemicalInstructions(data),
+    scanId: data._id.toString(),
+    persisted,
+    chatAvailable: persisted && Boolean(data.userId),
+  }))
 })
 
 export const getSampleDetections = asyncHandler(async (req, res) => {
   const samples = await Detection.find({ isDemo: true, isDeleted: false }).sort({ createdAt: 1 }).lean()
-  return res.json(new ApiResponse(200, 'Sample detections retrieved', samples))
+  return res.json(new ApiResponse(
+    200,
+    'Sample detections retrieved',
+    samples.map(withoutChemicalInstructions),
+  ))
 })
 
 export const listDetections = asyncHandler(async (req, res) => {
@@ -90,7 +92,7 @@ export const listDetections = asyncHandler(async (req, res) => {
   ])
 
   return res.json(new ApiResponse(200, 'Detections retrieved', {
-    items,
+    items: items.map(withoutChemicalInstructions),
     pagination: { page, limit, total, pages: Math.ceil(total / limit) },
   }))
 })
@@ -103,7 +105,7 @@ export const getDetection = asyncHandler(async (req, res) => {
     throw new ApiError(403, 'Access denied', 'FORBIDDEN')
   }
 
-  return res.json(new ApiResponse(200, 'Detection retrieved', detection))
+  return res.json(new ApiResponse(200, 'Detection retrieved', withoutChemicalInstructions(detection)))
 })
 
 export const deleteDetection = asyncHandler(async (req, res) => {

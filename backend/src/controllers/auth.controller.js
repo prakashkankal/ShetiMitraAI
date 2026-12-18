@@ -29,8 +29,8 @@ function sendTokenResponse(res, user, statusCode = 200) {
   const token = signToken(user._id)
   res.cookie('token', token, {
     httpOnly: true,
-    secure: config.isProduction,
-    sameSite: 'strict',
+    secure: config.COOKIE_SECURE,
+    sameSite: config.COOKIE_SAME_SITE,
     path: '/',
     maxAge: 7 * 24 * 60 * 60 * 1000,
   })
@@ -372,8 +372,8 @@ export const resendContactChangeCode = asyncHandler(async (req, res) => {
 export const logout = asyncHandler(async (_req, res) => {
   res.cookie('token', '', {
     httpOnly: true,
-    secure: config.isProduction,
-    sameSite: 'strict',
+    secure: config.COOKIE_SECURE,
+    sameSite: config.COOKIE_SAME_SITE,
     path: '/',
     expires: new Date(0),
   })

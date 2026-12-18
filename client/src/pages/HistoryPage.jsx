@@ -9,7 +9,7 @@ import { deleteDiagnosisById, fetchDiagnosisHistory } from '../services/detectio
 const COPY = {
   en: {
     title: 'Diagnosis History',
-    subtitle: 'Open any previous leaf check to view symptoms and treatment advice.',
+    subtitle: 'Open a previous scan to review its image, advice, and follow-up chat.',
     newCheck: 'New Leaf Check',
     loadingTitle: 'Loading your history...',
     emptyTitle: 'No diagnoses yet',
@@ -19,13 +19,16 @@ const COPY = {
     uncertain: 'Uncertain',
     detected: 'Detected',
     sampleTag: 'Sample',
+    conversationTag: 'Chat saved',
     deleteLabel: 'Delete',
     deletedToast: 'Diagnosis removed.',
+    deleteError: 'Could not fully remove this diagnosis. Please try again.',
     syncWarning: 'Showing locally saved checks. Could not sync with server.',
+    archiveWarning: 'Some saved images or conversations could not be loaded from browser storage.',
   },
   mr: {
     title: 'तपासणी इतिहास',
-    subtitle: 'मागील पानांची लक्षणे व उपाय पाहण्यासाठी कोणत्याही नोंदीवर क्लिक करा.',
+    subtitle: 'मागील तपासणीचा फोटो, सल्ला आणि पुढील संभाषण पाहण्यासाठी नोंद उघडा.',
     newCheck: 'नवीन तपासणी',
     loadingTitle: 'इतिहास लोड होत आहे...',
     emptyTitle: 'अद्याप कोणतीही तपासणी नाही',
@@ -35,13 +38,16 @@ const COPY = {
     uncertain: 'अनिश्चित',
     detected: 'रोग आढळला',
     sampleTag: 'नमुना',
+    conversationTag: 'चॅट जतन',
     deleteLabel: 'हटवा',
     deletedToast: 'नोंद काढली.',
+    deleteError: 'ही तपासणी पूर्णपणे काढता आली नाही. कृपया पुन्हा प्रयत्न करा.',
     syncWarning: 'फोनवर जतन केलेल्या तपासण्या दाखवत आहे. सर्व्हरशी संपर्क होऊ शकला नाही.',
+    archiveWarning: 'काही जतन केलेले फोटो किंवा संभाषण ब्राउझर स्टोरेजमधून लोड होऊ शकले नाहीत.',
   },
   hi: {
     title: 'जांच इतिहास',
-    subtitle: 'लक्षण और उपचार फिर से देखने के लिए किसी भी पिछली जांच पर टैप करें।',
+    subtitle: 'पुरानी जांच की फोटो, सलाह और आगे की बातचीत देखने के लिए उसे खोलें।',
     newCheck: 'नई जांच',
     loadingTitle: 'इतिहास लोड हो रहा है...',
     emptyTitle: 'अभी तक कोई जांच नहीं हुई है',
@@ -51,9 +57,12 @@ const COPY = {
     uncertain: 'अनिश्चित',
     detected: 'रोग मिला',
     sampleTag: 'नमूना',
+    conversationTag: 'चैट सहेजी',
     deleteLabel: 'हटाएं',
     deletedToast: 'जांच हटा दी गई।',
+    deleteError: 'इस जांच को पूरी तरह हटाया नहीं जा सका। कृपया फिर से कोशिश करें।',
     syncWarning: 'डिवाइस पर सहेजी गई जांच दिख रही है। सर्वर से सिंक नहीं हो सका।',
+    archiveWarning: 'कुछ सहेजी गई फोटो या बातचीत ब्राउज़र स्टोरेज से लोड नहीं हो सकी।',
   },
 }
 
@@ -73,8 +82,9 @@ export default function HistoryPage() {
     const res = await fetchDiagnosisHistory({ isAuthenticated })
     setItems(res.items || [])
     if (res.error) setSyncError(copy.syncWarning)
+    else if (res.items?.some((item) => item.archiveLoadError)) setSyncError(copy.archiveWarning)
     setLoading(false)
-  }, [isAuthenticated, copy.syncWarning])
+  }, [isAuthenticated, copy.archiveWarning, copy.syncWarning])
 
   useEffect(() => {
     loadHistory()
@@ -83,13 +93,17 @@ export default function HistoryPage() {
   const handleDelete = async (e, id) => {
     e.preventDefault()
     e.stopPropagation()
+    let localHistoryRemoved = false
+    let deleteFailed = false
     try {
       await deleteDiagnosisById(id)
-    } catch {
-      // local removal already handled inside service if applicable
+      localHistoryRemoved = true
+    } catch (error) {
+      deleteFailed = true
+      localHistoryRemoved = Boolean(error.localHistoryRemoved)
     }
-    setItems((prev) => prev.filter((item) => item.id !== id))
-    setToast(copy.deletedToast)
+    if (localHistoryRemoved) setItems((prev) => prev.filter((item) => item.id !== id))
+    setToast(deleteFailed ? copy.deleteError : copy.deletedToast)
     setTimeout(() => setToast(''), 2500)
   }
 
@@ -178,6 +192,9 @@ export default function HistoryPage() {
                       : copy.detected}
                   </span>
                   {item.isMockData && <span className="sm-badge sm-badge-mock">{copy.sampleTag}</span>}
+                  {item.conversation?.length > 0 && (
+                    <span className="sm-badge sm-badge-green">{copy.conversationTag}</span>
+                  )}
                   <span className="text-xs text-[#56695D]">{formatDate(item.createdAt)}</span>
                 </div>
 

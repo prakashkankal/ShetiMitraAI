@@ -45,6 +45,11 @@ describe('Crops API', () => {
     expect(res.body.success).toBe(true)
     expect(Array.isArray(res.body.data)).toBe(true)
     expect(res.body.data.length).toBe(2)
+    expect(res.body.data[0].chemical).toEqual([
+      expect.stringContaining('No pesticide or dose recommendation is provided'),
+    ])
+    expect(JSON.stringify(res.body.data)).not.toContain('Mancozeb')
+    expect(JSON.stringify(res.body.data)).not.toContain('Emamectin')
   })
 
   it('GET /api/v1/crops?crop=tomato should filter', async () => {
@@ -69,6 +74,8 @@ describe('Crops API', () => {
     expect(res.status).toBe(200)
     expect(res.body.success).toBe(true)
     expect(res.body.data.name).toBe('Early Blight')
+    expect(JSON.stringify(res.body.data)).not.toContain('Mancozeb')
+    expect(res.body.data.chemical[0]).toContain('No pesticide or dose recommendation is provided')
   })
 
   it('GET /api/v1/crops/:id should return 404 for missing crop', async () => {

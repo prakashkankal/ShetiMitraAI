@@ -6,6 +6,7 @@ import {
   processVoice,
   removeVoiceAudio,
 } from '../controllers/voice.controller.js'
+import { chatLimiter } from '../middleware/rateLimiter.js'
 
 const router = Router()
 const upload = multer({
@@ -14,7 +15,7 @@ const upload = multer({
 })
 
 router.get('/health', getVoiceHealth)
-router.post('/chat', chatVoice)
+router.post('/chat', chatLimiter, chatVoice)
 router.post('/', upload.single('audio'), processVoice)
 router.delete('/audio/:filename', removeVoiceAudio)
 

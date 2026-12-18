@@ -10,10 +10,10 @@ class ApiClient {
     this.baseUrl = baseUrl
   }
 
-  async request(path, options = {}) {
+  async request(path, options = {}, timeoutMs = 12000) {
     const url = `${this.baseUrl}${path}`
     const controller = new AbortController()
-    const timeoutId = window.setTimeout(() => controller.abort(), 12000)
+    const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs)
     let response
     try {
       response = await fetch(url, {
@@ -57,19 +57,19 @@ class ApiClient {
     return this.request(url, { method: 'GET' })
   }
 
-  post(path, body) {
+  post(path, body, timeoutMs = 12000) {
     return this.request(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-    })
+    }, timeoutMs)
   }
 
-  postFormData(path, formData) {
+  postFormData(path, formData, timeoutMs = 12000) {
     return this.request(path, {
       method: 'POST',
       body: formData, // no Content-Type header – browser sets multipart boundary
-    })
+    }, timeoutMs)
   }
 
   patch(path, body) {
@@ -136,7 +136,7 @@ export async function apiCreateDetection(imageFile, cropType, selectedLanguage =
   form.append('image', imageFile)
   form.append('cropType', cropType)
   form.append('selectedLanguage', selectedLanguage)
-  return api.postFormData('/detections', form)
+  return api.postFormData('/detections', form, 190000)
 }
 
 export async function apiListDetections(page = 1, limit = 20) {
@@ -149,6 +149,15 @@ export async function apiGetSampleDetections() {
 
 export async function apiGetDetection(id) {
   return api.get(`/detections/${id}`)
+}
+
+export async function apiGetDetectionChat(scanId) {
+  return api.get(`/detections/${scanId}/chat`)
+}
+
+export async function apiPostDetectionChat(scanId, question, language = 'en') {
+  const path = scanId ? `/detections/${scanId}/chat` : '/detections/chat'
+  return api.post(path, { question, language }, 130000)
 }
 
 export async function apiDeleteDetection(id) {
@@ -178,7 +187,7 @@ export async function apiVoiceHealth() {
 }
 
 export async function apiVoiceChat(text, language = 'en') {
-  return api.post('/voice/chat', { text, language })
+  return api.post('/voice/chat', { text, language }, 130000)
 }
 
 export async function apiVoiceUpload(audioBlob, language = 'en') {

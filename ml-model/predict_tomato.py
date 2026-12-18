@@ -45,6 +45,7 @@ def load_tomato_model(checkpoint_path: Path = DEFAULT_CHECKPOINT, device: str | 
 def predict_tomato_image(
     image_path: Path,
     checkpoint_path: Path = DEFAULT_CHECKPOINT,
+    uncertain_threshold_pct: float = UNCERTAIN_THRESHOLD_PCT,
 ) -> dict:
     model, class_names, transform, device = load_tomato_model(checkpoint_path)
 
@@ -65,7 +66,7 @@ def predict_tomato_image(
     ]
 
     top = predictions[0]
-    if top["score"] < UNCERTAIN_THRESHOLD_PCT:
+    if top["score"] < uncertain_threshold_pct:
         status = "uncertain"
     elif "healthy" in top["name"].lower():
         status = "healthy"
@@ -85,7 +86,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Predict tomato leaf disease using trained MobileNetV3-Large.")
     parser.add_argument("image", type=Path, help="Path to tomato leaf image.")
     parser.add_argument("--checkpoint", type=Path, default=DEFAULT_CHECKPOINT)
+    parser.add_argument("--uncertain-threshold", type=float, default=UNCERTAIN_THRESHOLD_PCT)
     args = parser.parse_args()
 
-    result = predict_tomato_image(args.image, args.checkpoint)
+    if not 0 <= args.uncertain_threshold <= 100:
+        parser.error("--uncertain-threshold must be between 0 and 100")
+    result = predict_tomato_image(args.image, args.checkpoint, args.uncertain_threshold)
     print(json.dumps(result, indent=2))

@@ -8,16 +8,19 @@ import {
   deleteSpeechAudio,
   SUPPORTED_LANGUAGES,
 } from '../services/voice.service.js'
+import { config } from '../config/env.js'
 
 export const getVoiceHealth = asyncHandler(async (_req, res) => {
   return res.json(
     new ApiResponse(200, 'Voice service healthy', {
       status: 'ok',
       service: 'ShetiMitra Voice Assistant (Node.js/Express)',
-      speech_configured: true,
-      ai_configured: Boolean(process.env.AI_API_KEY),
-      ai_provider: process.env.AI_PROVIDER || 'gemini',
-      ai_model: process.env.AI_MODEL || 'gemini-1.5-flash',
+      speech_configured: false,
+      speech_mode: 'browser',
+      ai_configured: config.hasGeminiKey && config.AI_PROVIDER === 'gemini',
+      ai_provider: config.AI_PROVIDER,
+      ai_model: config.GEMINI_MODEL,
+      ai_timeout_ms: config.GEMINI_REQUEST_TIMEOUT_MS,
       supported_languages: SUPPORTED_LANGUAGES,
     })
   )
@@ -30,12 +33,13 @@ export const chatVoice = asyncHandler(async (req, res) => {
   }
 
   const selectedLanguage = SUPPORTED_LANGUAGES[language] ? language : 'en'
-  const reply = await getAIVoiceAdvisory(text, selectedLanguage)
+  const advisory = await getAIVoiceAdvisory(text, selectedLanguage)
 
   return res.json(
     new ApiResponse(200, 'Advisory generated', {
       selected_language: selectedLanguage,
-      assistant_reply: reply,
+      assistant_reply: advisory.reply,
+      source: advisory.source,
       status: 'completed',
     })
   )
@@ -52,7 +56,8 @@ export const processVoice = asyncHandler(async (req, res) => {
   }
 
   const transcribed = await transcribeVoiceAudio(req.file.buffer, language)
-  const reply = await getAIVoiceAdvisory(transcribed, language)
+  const advisory = await getAIVoiceAdvisory(transcribed, language)
+  const reply = advisory.reply
   const filename = await generateSpeechAudio(reply, language)
 
   return res.json(

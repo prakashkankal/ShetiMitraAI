@@ -1,10 +1,11 @@
 import fs from 'fs'
 import path from 'path'
-import crypto from 'crypto'
 import { fileURLToPath } from 'url'
 import mongoose from 'mongoose'
 import { config } from '../config/env.js'
 import { Crop } from '../models/Crop.model.js'
+import { ApiError } from '../utils/ApiError.js'
+import { generateGeminiContent } from './gemini.service.js'
 import {
   buildUnknownDiseaseClarification,
   detectCrops,
@@ -380,7 +381,7 @@ async function lookupDatabaseDiseaseContext(text) {
     return records
       .map(
         (r) =>
-          `${r.name} (${r.scientificName}): Symptoms: ${(r.symptoms || []).join('; ')} | Cultural: ${(r.cultural || []).join('; ')} | Chemical: ${(r.chemical || []).join('; ')}`
+          `${r.name} (${r.scientificName}): Symptoms: ${(r.symptoms || []).join('; ')} | Cultural: ${(r.cultural || []).join('; ')}`
       )
       .join('\n')
   } catch {
@@ -391,14 +392,16 @@ async function lookupDatabaseDiseaseContext(text) {
 export async function getAIVoiceAdvisory(text = '', language = 'en') {
   const lang = ['mr', 'hi', 'en'].includes(language) ? language : 'en'
   const ruleBasedReply = getVoiceAdvisory(text, lang)
+  const fallback = { reply: ruleBasedReply, source: 'rule-based' }
 
-  if (!config.hasAiKey || config.AI_PROVIDER !== 'gemini') {
-    return ruleBasedReply
+  if (!config.hasGeminiKey || config.AI_PROVIDER !== 'gemini') {
+    return fallback
   }
 
   const languageNames = { mr: 'Marathi', hi: 'Hindi', en: 'English' }
   const matchedDisease = matchDiseaseAdvisory(text, lang)
   const intent = detectQuestionIntent((text || '').toLowerCase())
+  if (intent === 'treatment') return fallback
   const dbContext = await lookupDatabaseDiseaseContext(text)
   const referenceContext = [
     matchedDisease ? `Matched advisory (${intent}):\n${matchedDisease.reply}` : '',
@@ -406,6 +409,8 @@ export async function getAIVoiceAdvisory(text = '', language = 'en') {
   ]
     .filter(Boolean)
     .join('\n\n')
+  if (!config.hasGeminiKey || config.AI_PROVIDER !== 'gemini') return fallback
+
   const prompt = `You are an agricultural assistant for Indian farmers.
 Answer in ${languageNames[lang]}.
 Question: ${text}
@@ -421,82 +426,41 @@ Requirements:
 - Do not claim that you personally inspected any crop or photo.`
 
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(config.AI_MODEL)}:generateContent?key=${encodeURIComponent(config.AI_API_KEY)}`
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.2, maxOutputTokens: 700 },
-      }),
-    })
-
-    if (!response.ok) {
-      const errorText = await response.text()
-      console.error(`[VoiceService] Gemini API error ${response.status}: ${errorText}`)
-      return ruleBasedReply
-    }
-
-    const data = await response.json()
+    const data = await generateGeminiContent(
+      [{ parts: [{ text: prompt }] }],
+      { temperature: 0.2, maxOutputTokens: 700 },
+    )
     const reply = (data.candidates?.[0]?.content?.parts || [])
       .map((part) => part.text || '')
       .join('')
       .trim()
 
-    return reply || ruleBasedReply
-  } catch (error) {
-    console.error('[VoiceService] Gemini request failed:', error.message)
-    return ruleBasedReply
+    return reply ? { reply, source: 'gemini' } : fallback
+  } catch {
+    return fallback
   }
 }
 
 /**
  * Transcribe speech audio in Node.js.
  */
-export async function transcribeVoiceAudio(buffer, language = 'en') {
-  const sampleQueries = {
-    mr: 'टोमॅटोच्या पानांवर पिवळे डाग पडले आहेत, काय उपाय करावा?',
-    hi: 'टमाटर की पत्तियों पर पीले धब्बे हैं, क्या उपाय करें?',
-    en: 'Tomato leaves have yellow and brown spots, what should I do?',
-  }
-  return sampleQueries[language] || sampleQueries.en
+export async function transcribeVoiceAudio() {
+  throw new ApiError(
+    501,
+    'Server-side audio transcription is not configured. Use the browser microphone input or type your question.',
+    'VOICE_TRANSCRIPTION_UNAVAILABLE',
+  )
 }
 
 /**
- * Generate MP3 audio from text using Google TTS stream.
+ * Audio playback uses the browser speech synthesis API; server-side TTS is not configured.
  */
-export async function generateSpeechAudio(text, language = 'en') {
-  const lang = ['mr', 'hi', 'en'].includes(language) ? language : 'en'
-  const clean = text
-    .replace(/[•*#_]/g, '')
-    .replace(/\n+/g, '. ')
-    .trim()
-    .slice(0, 200)
-
-  const filename = `${crypto.randomUUID()}.mp3`
-  const outputPath = path.join(AUDIO_DIR, filename)
-
-  try {
-    const url = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(
-      clean
-    )}&tl=${encodeURIComponent(lang)}&client=tw-ob`
-
-    const response = await fetch(url, {
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-      },
-    })
-
-    if (!response.ok) throw new Error(`TTS server HTTP ${response.status}`)
-    const buf = Buffer.from(await response.arrayBuffer())
-    await fs.promises.writeFile(outputPath, buf)
-    return filename
-  } catch (err) {
-    console.warn('[VoiceService] TTS fetch warning, writing safe fallback buffer:', err.message)
-    await fs.promises.writeFile(outputPath, Buffer.alloc(1024))
-    return filename
-  }
+export async function generateSpeechAudio() {
+  throw new ApiError(
+    501,
+    'Server-side speech audio is not configured. Use browser speech synthesis to listen to the answer.',
+    'TTS_UNAVAILABLE',
+  )
 }
 
 /**
