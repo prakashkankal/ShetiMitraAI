@@ -176,8 +176,13 @@ export async function apiGetCrop(id) {
 
 // ── Weather ───────────────────────────────────────────────────────────────────
 
-export async function apiGetWeather(location = 'Pune') {
-  return api.get('/weather', { location })
+export async function apiGetWeather(location = 'Pune', options = {}) {
+  const params = {
+    location,
+    crop: options.crop || 'Tomato',
+  }
+  if (options.forceRefresh) params.refresh = 'true'
+  return api.get('/weather', params)
 }
 
 // ── Voice Assistant Module ────────────────────────────────────────────────────

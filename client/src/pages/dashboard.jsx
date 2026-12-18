@@ -3,6 +3,7 @@ import { Link, NavLink } from 'react-router-dom'
 import { Icon } from '../components/Icons.jsx'
 import { useLanguage } from '../i18n.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
+import { fetchDiagnosisHistory } from '../services/detectionService.js'
 import './dashboard.css'
 
 const translations = {
@@ -179,26 +180,33 @@ const navItems = [
   { key: 'profile', to: '/settings', icon: 'user' },
 ]
 
-const activityItems = [
-  { crop: 'tomato', condition: 'earlyBlight', confidence: 86, tone: 'amber' },
-  { crop: 'tomato', condition: 'septoria', confidence: 72, tone: 'rose' },
-  { crop: 'tomato', condition: 'healthy', confidence: 94, tone: 'green' },
-  { crop: 'cotton', condition: 'bollworm', confidence: 81, tone: 'amber' },
-]
-
 const tipsIcons = ['search', 'droplet', 'leaf', 'refresh']
 const languageNames = { en: 'English', hi: 'हिंदी', mr: 'मराठी' }
 
 export default function Dashboard() {
   const { language, setLanguage } = useLanguage()
-  const { user } = useAuth()
+  const { user, isAuthenticated, loading: authLoading } = useAuth()
   const copy = translations[language] || translations.en
   const [languageMenuOpen, setLanguageMenuOpen] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [activityItems, setActivityItems] = useState([])
   const [toast, setToast] = useState('')
   const toastTimer = useRef(null)
 
   useEffect(() => () => window.clearTimeout(toastTimer.current), [])
+
+  useEffect(() => {
+    if (authLoading) return
+
+    let active = true
+    fetchDiagnosisHistory({ isAuthenticated }).then((result) => {
+      if (active) setActivityItems(result.items.slice(0, 4))
+    })
+
+    return () => {
+      active = false
+    }
+  }, [authLoading, isAuthenticated])
 
   const showToast = (message = copy.opening) => {
     window.clearTimeout(toastTimer.current)
@@ -373,19 +381,19 @@ export default function Dashboard() {
               <Link to="/history">{copy.history}<Icon name="arrow" size={13} /></Link>
             </div>
             <div className="dashboard-activity-grid">
-              {activityItems.map((item, index) => (
+              {activityItems.map((item) => (
                 <article
-                  key={`${item.crop}-${item.condition}`}
+                  key={item.id}
                   className="dashboard-activity-card"
                   onClick={() => showToast()}
                 >
-                  <span className={`dashboard-activity-leaf activity-${item.tone}`}><Icon name="leaf" size={18} /></span>
+                  <span className={`dashboard-activity-leaf activity-${item.status === 'healthy' ? 'green' : item.status === 'uncertain' ? 'rose' : 'amber'}`}><Icon name="leaf" size={18} /></span>
                   <div className="dashboard-activity-copy">
-                    <p className="dashboard-activity-crop">{copy[item.crop]}</p>
-                    <p className="dashboard-activity-disease">{copy[item.condition]}</p>
-                    <time>{copy.dates[index]}</time>
+                    <p className="dashboard-activity-crop">{item.cropType}</p>
+                    <p className="dashboard-activity-disease">{item.diseaseName}</p>
+                    <time>{new Date(item.createdAt).toLocaleDateString()}</time>
                   </div>
-                  <span className={`dashboard-confidence confidence-${item.tone}`}>{item.confidence}%</span>
+                  <span className={`dashboard-confidence confidence-${item.status === 'healthy' ? 'green' : item.status === 'uncertain' ? 'rose' : 'amber'}`}>{item.confidence}%</span>
                 </article>
               ))}
             </div>

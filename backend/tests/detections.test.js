@@ -1,6 +1,7 @@
 import mongoose from 'mongoose'
 import request from 'supertest'
 import { jest } from '@jest/globals'
+<<<<<<< HEAD
 
 process.env.GEMINI_API_KEY = ''
 process.env.AI_API_KEY = ''
@@ -34,6 +35,13 @@ jest.unstable_mockModule('../src/services/inference.service.js', () => ({
 const { default: app } = await import('../src/app.js')
 const { Detection } = await import('../src/models/Detection.model.js')
 const { analyseLeafImage } = await import('../src/services/inference.service.js')
+=======
+import jwt from 'jsonwebtoken'
+import app from '../src/app.js'
+import { Detection } from '../src/models/Detection.model.js'
+import { User } from '../src/models/User.model.js'
+import { config } from '../src/config/env.js'
+>>>>>>> e7620477239711e387d490be25678c75ab07edba
 
 describe('Detections API', () => {
   afterEach(() => {
@@ -132,6 +140,7 @@ describe('Detections API', () => {
         status: 'high',
       }))
     }, 15000)
+
   })
 
   describe('GET /api/v1/detections', () => {
@@ -165,6 +174,34 @@ describe('Detections API', () => {
       expect(res.body.data.items.length).toBe(1)
       expect(res.body.data.items[0].chemicalPrecautions).toBe('')
       expect(JSON.stringify(res.body.data)).not.toContain('Mancozeb')
+    })
+
+    it('should retrieve detections for the authenticated user ID', async () => {
+      const userId = '507f1f77bcf86cd799439001'
+      const token = jwt.sign({ id: userId }, config.JWT_SECRET)
+      jest.spyOn(User, 'findById').mockReturnValue({
+        select: jest.fn().mockResolvedValue({ _id: userId }),
+      })
+      const findSpy = jest.spyOn(Detection, 'find').mockReturnValue({
+        sort: () => ({
+          skip: () => ({
+            limit: () => ({
+              lean: async () => [],
+            }),
+          }),
+        }),
+      })
+      jest.spyOn(Detection, 'countDocuments').mockResolvedValue(0)
+
+      const res = await request(app)
+        .get('/api/v1/detections')
+        .set('Cookie', `token=${token}`)
+
+      expect(res.status).toBe(200)
+      expect(findSpy).toHaveBeenCalledWith({
+        userId,
+        isDeleted: false,
+      })
     })
   })
 
